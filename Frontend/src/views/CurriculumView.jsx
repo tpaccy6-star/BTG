@@ -354,7 +354,7 @@ export default function CurriculumView({ lessons, onUpdateUser, selectedPillar: 
         {/* Action Panel / Quick Details */}
         <div className="bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm h-fit">
           <h3 className="text-base font-bold text-slate-800 dark:text-white mb-3">Database Overview</h3>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium leading-relaxed mb-6">Generation Rise curriculum is built on an SQLite relational database. Modifications to lessons will immediately sync with the Scholar Learning Catalog.</p>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium leading-relaxed mb-6">Generation Rise curriculum is built on an SQLite relational database. Modifications to lessons will immediately sync with the Scholar Mentorship modules.</p>
           <div className="space-y-4 text-[10px] font-bold text-slate-600 dark:text-slate-300">
             <div className="flex justify-between border-b border-slate-50 dark:border-slate-800 pb-3">
               <span>Total Curriculum Units</span>

@@ -4,13 +4,13 @@ import {
   ArrowUpDown,
   BookOpen,
   Check,
+  ChevronRight,
   Edit3,
   Eye,
   FilterX,
   LoaderCircle,
   Plus,
-  Search,
-  Trash2
+  Search
 } from 'lucide-react';
 import {
   computeAggregate,
@@ -83,8 +83,7 @@ function StudentExpandedMiniTable({
   onCancelEditCredit,
   onMarkViewed,
   onViewSheet,
-  onEditRecord,
-  onDeleteRecord
+  onEditRecord
 }) {
   const modules = record.modules || [];
 
@@ -136,16 +135,6 @@ function StudentExpandedMiniTable({
               className={academicQuietButtonClass}
             >
               <Edit3 size={13} /> Edit
-            </button>
-          )}
-          {!isStaff && record.status === 'Pending' && (
-            <button
-              type="button"
-              title="Delete Record"
-              onClick={() => onDeleteRecord(record)}
-              className="inline-flex items-center gap-1 rounded-xl border border-red-200 bg-white px-2.5 py-1.5 text-xs font-bold text-red-600 transition hover:bg-red-50 dark:border-red-900/50 dark:bg-slate-900 dark:text-red-400"
-            >
-              <Trash2 size={13} />
             </button>
           )}
         </div>
@@ -584,21 +573,6 @@ export default function AcademicResultsSection({
     }
   };
 
-  const handleDeleteRecord = async (record) => {
-    if (!window.confirm(`Delete academic result (${record.academic_year} · ${record.term})?`)) {
-      return;
-    }
-    onError('');
-    try {
-      await request(`/api/program/academic-results/${record.id}`, { method: 'DELETE' });
-      if (viewingRecordId === record.id) setViewingRecordId(null);
-      onNotice('Academic result deleted.');
-      await onReload();
-    } catch (err) {
-      onError(err.message || 'Could not delete academic result.');
-    }
-  };
-
   // Admin strictly marks academic transcripts as Viewed
   const handleMarkViewed = async (recordId) => {
     onError('');
@@ -654,7 +628,7 @@ export default function AcademicResultsSection({
               <Plus size={15} />
               Add My Academic Marks
             </button>
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+            <p className="hidden sm:block text-xs font-semibold text-slate-500 dark:text-slate-400">
               Enter your semester marks and credits module by module.
             </p>
           </div>
@@ -686,18 +660,18 @@ export default function AcademicResultsSection({
       <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
         <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-4">
           <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 sm:text-[11px]">
-            {isStaff ? 'Student Transcripts' : 'My Transcripts'}
+            {isStaff ? 'Transcripts' : 'My Transcripts'}
           </p>
           <p className="mt-1.5 text-xl font-black text-blue-950 dark:text-white sm:text-2xl">{filteredRecords.length}</p>
-          <p className="mt-0.5 text-[11px] leading-snug text-slate-500">
+          <p className="hidden sm:block mt-0.5 text-[11px] leading-snug text-slate-500">
             {isStaff ? `${kpis.uniqueScholars} scholar(s) · ${kpis.pendingCount} unviewed` : `${kpis.pendingCount} awaiting admin view`}
           </p>
         </div>
 
         <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-4">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 sm:text-[11px]">Modules Tracked</p>
+          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 sm:text-[11px]">Modules</p>
           <p className="mt-1.5 text-xl font-black text-slate-900 dark:text-white sm:text-2xl">{kpis.totalModules}</p>
-          <p className="mt-0.5 text-[11px] leading-snug text-slate-500">
+          <p className="hidden sm:block mt-0.5 text-[11px] leading-snug text-slate-500">
             {kpis.missingCreditsModules > 0
               ? <span className="font-bold text-amber-600 dark:text-amber-400">{kpis.missingCreditsModules} module(s) need credits</span>
               : 'All modules have credits'}
@@ -705,20 +679,20 @@ export default function AcademicResultsSection({
         </div>
 
         <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-4">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 sm:text-[11px]">Total Credits</p>
+          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 sm:text-[11px]">Credits</p>
           <p className="mt-1.5 text-xl font-black text-slate-900 dark:text-white sm:text-2xl">{kpis.totalCredits}</p>
-          <p className="mt-0.5 text-[11px] leading-snug text-slate-500">{yearSummaries.length} study-year summary group(s)</p>
+          <p className="hidden sm:block mt-0.5 text-[11px] leading-snug text-slate-500">{yearSummaries.length} study-year summary group(s)</p>
         </div>
 
         <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-4">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 sm:text-[11px]">Overall Average</p>
+          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 sm:text-[11px]">Average</p>
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5 sm:gap-2">
             <span className="text-xl font-black text-slate-900 dark:text-white sm:text-2xl">
               {kpis.avgOverall == null ? '—' : `${kpis.avgOverall.toFixed(2)}%`}
             </span>
             {kpis.avgOverall != null && <GradeBadge grade={computeAggregate(kpis.avgOverall)} />}
           </div>
-          <p className="mt-0.5 text-[11px] leading-snug text-slate-500">{kpis.passCount} pass verdict(s)</p>
+          <p className="hidden sm:block mt-0.5 text-[11px] leading-snug text-slate-500">{kpis.passCount} pass verdict(s)</p>
         </div>
       </div>
 
@@ -888,33 +862,117 @@ export default function AcademicResultsSection({
           </p>
         </div>
       ) : !isStaff ? (
-        /* SCHOLAR VIEW: NO FILTERS — Clean Expanded Transcript Cards with Scholar Credit Entry */
-        <div className="space-y-4">
-          {sortedTranscripts.map((rec) => (
-            <StudentExpandedMiniTable
-              key={rec.id}
-              record={rec}
-              yearSummary={yearSummaryByRecordId.get(rec.id) || null}
-              isStaff={false}
-              isSaving={isSaving}
-              editingCreditKey={editingCreditKey}
-              creditDraft={creditDraft}
-              savingCreditKey={savingCreditKey}
-              onStartEditCredit={(rowKey, currentVal) => {
-                setEditingCreditKey(rowKey);
-                setCreditDraft(String(currentVal ?? 0));
-              }}
-              onChangeCreditDraft={setCreditDraft}
-              onSaveCredit={handleSaveInlineCredit}
-              onCancelEditCredit={() => setEditingCreditKey(null)}
-              onViewSheet={(id) => setViewingRecordId(id)}
-              onEditRecord={(record) => {
-                setEditingRecord(record);
-                setShowEditor(true);
-              }}
-              onDeleteRecord={handleDeleteRecord}
-            />
-          ))}
+        /* SCHOLAR VIEW: Compact clickable submitted rows — click any row to view full module sheet & details */
+        <div className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-4 py-3 dark:border-slate-800 dark:bg-slate-950/50">
+            <h3 className="text-xs font-black uppercase tracking-wider text-slate-600 dark:text-slate-300">
+              Submitted Results ({sortedTranscripts.length})
+            </h3>
+            <span className="hidden sm:inline text-[11px] font-semibold text-slate-400 dark:text-slate-500">
+              Click any row to view full details
+            </span>
+          </div>
+
+          {/* Mobile compact clickable rows */}
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 md:hidden">
+            {sortedTranscripts.map((rec) => (
+              <button
+                key={rec.id}
+                type="button"
+                onClick={() => setViewingRecordId(rec.id)}
+                className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition hover:bg-blue-50/40 dark:hover:bg-slate-800/40"
+              >
+                <div className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-black text-slate-900 dark:text-white">
+                    {rec.year_level || 'Term'} · {rec.term}
+                  </span>
+                  <p className="mt-0.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    {rec.academic_year}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <span className="text-sm font-black text-blue-950 dark:text-yellow-400 tabular-nums">
+                    {Number(rec.average_score ?? 0).toFixed(1)}%
+                  </span>
+                  <ReviewStatusBadge value={rec.status} />
+                  <ChevronRight size={15} className="text-slate-400" />
+                </div>
+              </button>
+            ))}
+          </div>
+
+          {/* Desktop compact clickable table rows */}
+          <div className="hidden overflow-x-auto md:block">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-100 bg-slate-50/50 text-[10px] font-black uppercase tracking-wider text-slate-400 dark:border-slate-800 dark:bg-slate-950/30">
+                  <th className="px-4 py-3">Year &amp; Semester</th>
+                  <th className="px-4 py-3">Academic Year</th>
+                  <th className="px-4 py-3">Campus &amp; Program</th>
+                  <th className="px-4 py-3 text-right">Modules</th>
+                  <th className="px-4 py-3 text-right">Credits</th>
+                  <th className="px-4 py-3 text-right">Average</th>
+                  <th className="px-4 py-3">Verdict</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Details</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {sortedTranscripts.map((rec) => (
+                  <tr
+                    key={rec.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setViewingRecordId(rec.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setViewingRecordId(rec.id);
+                      }
+                    }}
+                    className="cursor-pointer transition hover:bg-blue-50/50 dark:hover:bg-slate-800/40"
+                  >
+                    <td className="px-4 py-3.5 font-black text-slate-900 dark:text-white">
+                      {rec.year_level || 'Study Year'} · {rec.term}
+                    </td>
+                    <td className="px-4 py-3.5 font-semibold text-slate-600 dark:text-slate-300">
+                      {rec.academic_year}
+                    </td>
+                    <td className="px-4 py-3.5 text-slate-600 dark:text-slate-300">
+                      <span className="font-bold">{rec.campus || 'UR'}</span>
+                      {rec.combination ? ` · ${rec.combination}` : ''}
+                    </td>
+                    <td className="px-4 py-3.5 text-right font-bold text-slate-700 dark:text-slate-200 tabular-nums">
+                      {(rec.modules || []).length}
+                    </td>
+                    <td className="px-4 py-3.5 text-right font-black text-slate-900 dark:text-white tabular-nums">
+                      {rec.total_credits ?? 0}
+                    </td>
+                    <td className="px-4 py-3.5 text-right">
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        <span className="font-black text-slate-900 dark:text-white tabular-nums">
+                          {Number(rec.average_score ?? 0).toFixed(2)}%
+                        </span>
+                        <GradeBadge grade={rec.overall_aggregate} />
+                      </div>
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <VerdictBadge verdict={rec.verdict} />
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <ReviewStatusBadge value={rec.status} />
+                    </td>
+                    <td className="px-4 py-3.5 text-right">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-900 dark:text-yellow-400">
+                        <span>Show more</span>
+                        <ChevronRight size={14} />
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       ) : filteredRecords.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center dark:border-slate-700 dark:bg-slate-900">

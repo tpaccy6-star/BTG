@@ -37,15 +37,20 @@ export default function LessonView({ currentUser, lessons, selectedLessonId, set
     }
   }, [lessonChecklist, currentUser?.id, lesson?.id]);
 
+  const goBackToMentorship = () => {
+    setCurrentView('mentorship');
+    window.location.hash = lesson?.pillar ? `#/mentorship/${lesson.pillar}` : '#/mentorship';
+  };
+
   if (!lesson) {
     return (
-      <div className="p-8 text-center text-slate-400 font-medium bg-white rounded-3xl border border-slate-100">
-        <p>No active lesson selected. Please return to the Learning Catalog.</p>
+      <div className="p-8 text-center text-slate-400 font-medium bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800">
+        <p>No active lesson selected. Please return to Mentorship.</p>
         <button 
-          onClick={() => { setCurrentView('catalog'); window.location.hash = '#/catalog'; }} 
+          onClick={goBackToMentorship} 
           className="mt-4 px-6 py-2 bg-blue-900 text-white rounded-xl font-bold text-xs uppercase"
         >
-          Catalog
+          Mentorship
         </button>
       </div>
     );
@@ -292,21 +297,21 @@ export default function LessonView({ currentUser, lessons, selectedLessonId, set
       {/* Mobile Back Button */}
       <div className="lg:hidden">
         <button
-          onClick={() => { setCurrentView('catalog'); window.location.hash = '#/catalog'; }}
+          onClick={goBackToMentorship}
           className="inline-flex items-center space-x-2 text-xs font-black text-blue-900 dark:text-yellow-400 uppercase tracking-widest bg-slate-100 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 px-4 py-2.5 rounded-xl active:scale-95 transition-all shadow-sm"
         >
           <ArrowLeft size={14} />
-          <span>Back to Catalog</span>
+          <span>Back to Mentorship</span>
         </button>
       </div>
 
       {/* Breadcrumb */}
       <nav className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center space-x-2">
         <button 
-          onClick={() => { setCurrentView('catalog'); window.location.hash = '#/catalog'; }} 
+          onClick={goBackToMentorship} 
           className="hover:text-blue-900 dark:hover:text-yellow-400"
         >
-          Catalog
+          Mentorship
         </button>
         <ChevronRight size={12} />
         <span className="text-slate-505 dark:text-slate-400 uppercase">{lesson.pillar}</span>
@@ -320,10 +325,10 @@ export default function LessonView({ currentUser, lessons, selectedLessonId, set
           <p className="text-slate-500 dark:text-slate-400 font-medium mt-1">{lesson.duration} mins • Curriculum Workspace</p>
         </div>
         <button 
-          onClick={() => { setCurrentView('catalog'); window.location.hash = '#/catalog'; }} 
+          onClick={goBackToMentorship} 
           className="px-5 py-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200 rounded-2xl font-bold text-xs shadow-sm hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-all flex items-center"
         >
-          <BookOpen size={16} className="mr-2" /> Back to Catalog
+          <BookOpen size={16} className="mr-2" /> Back to Mentorship
         </button>
       </div>
 

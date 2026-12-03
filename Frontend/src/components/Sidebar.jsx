@@ -4,29 +4,22 @@ import {
   BookOpen,
   FileText,
   Settings,
-  User,
   MessageCircle,
   Users,
   Database,
   Shield,
   ChevronDown,
   ChevronRight,
-  ClipboardList,
   GraduationCap,
   HeartHandshake,
   Megaphone,
   Layers,
-  CheckCircle2,
-  Clock,
-  LogOut,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 
 function getRoleNavTree(userRole) {
   const programChildren = [
-    { id: 'programs', label: 'Overview', icon: ClipboardList, view: 'programs', hash: '#/programs' },
-    { id: 'reports', label: 'Reports', icon: FileText, view: 'reports', hash: '#/reports' },
     { id: 'academic-results', label: 'Academic Results', icon: GraduationCap, view: 'academic-results', hash: '#/academic-results' },
     { id: 'friendly-weeks', label: 'Friendly Weeks', icon: Users, view: 'friendly-weeks', hash: '#/friendly-weeks' },
     { id: 'mentorship', label: 'Mentorship', icon: HeartHandshake, view: 'mentorship', hash: '#/mentorship' },
@@ -40,11 +33,6 @@ function getRoleNavTree(userRole) {
     { id: `${view}-life`, label: 'Life Skills', icon: BookOpen, view, subType, subValue: 'life', hash: `#/${view}/life` },
   ];
 
-  const taskChildren = [
-    { id: 'tasks-due', label: 'Due Tasks', icon: Clock, view: 'tasks', subType: 'tasks', subValue: 'due', hash: '#/tasks/due' },
-    { id: 'tasks-completed', label: 'Completed', icon: CheckCircle2, view: 'tasks', subType: 'tasks', subValue: 'completed', hash: '#/tasks/completed' },
-  ];
-
   const settingsChildren = [
     { id: 'settings-general', label: 'System Parameters', icon: Database, view: 'settings', subType: 'settings', subValue: 'general', hash: '#/settings/general' },
     { id: 'settings-users', label: 'Users CRUD', icon: Users, view: 'settings', subType: 'settings', subValue: 'users', hash: '#/settings/users' },
@@ -56,17 +44,13 @@ function getRoleNavTree(userRole) {
   if (userRole === 'scholar' || userRole === 'beneficiary') {
     return [
       { id: 'dashboard', icon: Home, label: 'Dashboard', view: 'dashboard', hash: '#/dashboard' },
-      { id: 'catalog', icon: BookOpen, label: 'Catalog', view: 'catalog', hash: '#/catalog', children: pillarChildren('catalog', 'catalog') },
-      { id: 'tasks', icon: FileText, label: 'Tasks', view: 'tasks', hash: '#/tasks', children: taskChildren },
       { id: 'programs', icon: Database, label: 'Program Suite', view: 'programs', hash: '#/programs', children: programChildren },
       { id: 'chat', icon: MessageCircle, label: 'Messages', view: 'chat', hash: '#/chat' },
-      { id: 'profile', icon: User, label: 'Profile', view: 'profile', hash: '#/profile' },
     ];
   }
 
   if (userRole === 'mentor') {
     return [
-      { id: 'tasks', icon: FileText, label: 'Grading', view: 'tasks', hash: '#/tasks' },
       { id: 'scholars', icon: Users, label: 'My Scholars', view: 'scholars', hash: '#/scholars' },
       {
         id: 'programs',
@@ -78,7 +62,6 @@ function getRoleNavTree(userRole) {
       },
       { id: 'announcements', icon: Megaphone, label: 'Broadcasts', view: 'announcements', hash: '#/announcements' },
       { id: 'chat', icon: MessageCircle, label: 'Messages', view: 'chat', hash: '#/chat' },
-      { id: 'profile', icon: User, label: 'Profile', view: 'profile', hash: '#/profile' },
     ];
   }
 
@@ -89,10 +72,8 @@ function getRoleNavTree(userRole) {
       { id: 'cohorts', icon: Layers, label: 'Cohorts', view: 'cohorts', hash: '#/cohorts' },
       { id: 'programs', icon: Database, label: 'Program Suite', view: 'programs', hash: '#/programs', children: programChildren },
       { id: 'curriculum', icon: BookOpen, label: 'Curriculum', view: 'curriculum', hash: '#/curriculum', children: pillarChildren('curriculum', 'curriculum') },
-      { id: 'tasks', icon: FileText, label: 'Grading', view: 'tasks', hash: '#/tasks' },
       { id: 'announcements', icon: Megaphone, label: 'Broadcasts', view: 'announcements', hash: '#/announcements' },
       { id: 'chat', icon: MessageCircle, label: 'Messages', view: 'chat', hash: '#/chat' },
-      { id: 'profile', icon: User, label: 'Profile', view: 'profile', hash: '#/profile' },
     ];
   }
 
@@ -129,19 +110,15 @@ export default function Sidebar({
 }) {
   const navTree = getRoleNavTree(userRole);
   const [expandedGroups, setExpandedGroups] = useState(() => ({
-    programs: ['programs', 'reports', 'academic-results', 'friendly-weeks', 'mentorship', 'assistance'].includes(currentView),
-    catalog: currentView === 'catalog',
+    programs: true,
     curriculum: currentView === 'curriculum',
-    tasks: currentView === 'tasks' && (userRole === 'scholar' || userRole === 'beneficiary'),
     settings: currentView === 'settings' && userRole === 'admin',
   }));
   const [flyoutId, setFlyoutId] = useState(null);
   const railRef = useRef(null);
 
   const isChildActive = (child) => {
-    if (child.subType === 'catalog') return currentView === 'catalog' && subRoutes.catalog === child.subValue;
     if (child.subType === 'curriculum') return currentView === 'curriculum' && subRoutes.curriculum === child.subValue;
-    if (child.subType === 'tasks') return (currentView === 'tasks' || currentView === 'grading') && subRoutes.tasks === child.subValue;
     if (child.subType === 'settings') return currentView === 'settings' && subRoutes.settings === child.subValue;
     return currentView === child.view;
   };
@@ -150,7 +127,6 @@ export default function Sidebar({
     if (item.children?.length) {
       return item.children.some((c) => isChildActive(c)) || currentView === item.view;
     }
-    if (item.id === 'tasks' && currentView === 'grading') return true;
     return currentView === item.view;
   };
 
@@ -379,50 +355,6 @@ export default function Sidebar({
           );
         })}
       </nav>
-
-      {/* Bottom User Card */}
-      <div className="rise-sidebar-footer mt-auto space-y-2.5 pt-4 border-t">
-        <button
-          type="button"
-          onClick={() => handleSelectItem({ view: 'profile', hash: '#/profile' })}
-          title={currentUser?.name || 'Profile'}
-          className={`w-full flex items-center rounded-xl transition-all hover:bg-white/10 p-1.5 ${
-            !expanded ? 'justify-center' : 'space-x-3'
-          }`}
-        >
-          <div className="w-9 h-9 rounded-xl bg-yellow-400 text-blue-950 font-bold flex items-center justify-center text-xs shrink-0 overflow-hidden border border-white/20 shadow-sm">
-            {currentUser?.avatarUrl ? (
-              <img src={currentUser.avatarUrl} alt={currentUser?.name} className="w-full h-full object-cover" />
-            ) : (
-              currentUser?.initials || currentUser?.name?.slice(0, 2).toUpperCase() || 'U'
-            )}
-          </div>
-          {expanded && (
-            <div className="flex-1 min-w-0 text-left">
-              <p className="rise-user-name text-[11px] font-bold truncate leading-tight">
-                {currentUser?.name || 'User'}
-              </p>
-              <p className="rise-user-email text-[10px] text-slate-300 truncate mt-0.5 leading-none">
-                {currentUser?.email || 'user@generationrise.org'}
-              </p>
-            </div>
-          )}
-        </button>
-
-        {expanded && onLogout && (
-          <button
-            type="button"
-            onClick={() => {
-              if (closeMobileDrawer) closeMobileDrawer();
-              onLogout();
-            }}
-            className="rise-nav-tile-idle w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-red-200 hover:text-white"
-          >
-            <LogOut size={15} className="shrink-0" />
-            <span>Sign out</span>
-          </button>
-        )}
-      </div>
     </>
   );
 

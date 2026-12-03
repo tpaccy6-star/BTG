@@ -1,21 +1,77 @@
-import React from 'react';
-import { Database, Users, Megaphone, Settings, RefreshCcw, BookOpen, ArrowRight } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  Database,
+  Users,
+  Settings,
+  BookOpen,
+  ArrowRight,
+  HeartHandshake,
+  LoaderCircle
+} from 'lucide-react';
 import { motion } from 'framer-motion';
 
-export default function AdminDashboard({ currentUser, setCurrentView, onSelectSettingsTab }) {
+function ActivityStatus({ value }) {
+  const tone =
+    value === 'Reviewed' || value === 'Confirmed' || value === 'Disbursed' || value === 'Resolved' || value === 'Viewed'
+      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+      : 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300';
   return (
-    <motion.div 
-      initial={{ opacity: 0, y: 15 }} 
-      animate={{ opacity: 1, y: 0 }} 
-      exit={{ opacity: 0, scale: 0.98 }} 
+    <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-black ${tone}`}>
+      {value || 'Active'}
+    </span>
+  );
+}
+
+export default function AdminDashboard({ currentUser, setCurrentView, onSelectSettingsTab }) {
+  const [dashboard, setDashboard] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    const loadDashboard = async () => {
+      setLoading(true);
+      try {
+        const token = localStorage.getItem('token');
+        const res = await fetch('/api/program/dashboard', {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (res.ok && active) {
+          const data = await res.json();
+          setDashboard(data);
+        }
+      } catch (err) {
+        console.error('Failed to load admin dashboard:', err);
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    loadDashboard();
+    return () => {
+      active = false;
+    };
+  }, [currentUser?.id]);
+
+  const stats = dashboard?.stats || {};
+  const financial = dashboard?.financial || {};
+  const activities = dashboard?.activities || [];
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 15 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, scale: 0.98 }}
       className="space-y-8"
     >
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Platform Operations</h1>
-          <p className="text-slate-500 dark:text-slate-400 font-medium text-sm mt-1">High-level NGO impact and system integrity monitoring.</p>
+          <h1 className="text-xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">
+            Platform Operations
+          </h1>
+          <p className="hidden sm:block text-slate-500 dark:text-slate-400 font-medium text-sm mt-1">
+            Live program metrics, scholar support tracking, and system integrity monitoring.
+          </p>
         </div>
-        <button 
+        <button
           type="button"
           onClick={() => {
             if (onSelectSettingsTab) onSelectSettingsTab('general');
@@ -28,6 +84,59 @@ export default function AdminDashboard({ currentUser, setCurrentView, onSelectSe
         </button>
       </div>
 
+      {/* Live Program KPIs (replaces removed Program Suite Overview) */}
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
+        <div className="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-[20px] border border-slate-100 dark:border-slate-800 shadow-sm">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Scholars</span>
+          <p className="mt-1.5 sm:mt-2 text-xl sm:text-2xl font-black text-slate-900 dark:text-white tabular-nums">
+            {loading ? '—' : stats.beneficiaries_count ?? 0}
+          </p>
+          <p className="hidden sm:block mt-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+            {stats.cohorts_count ?? 0} active cohort{stats.cohorts_count === 1 ? '' : 's'}
+          </p>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-[20px] border border-slate-100 dark:border-slate-800 shadow-sm">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Results</span>
+          <p className="mt-1.5 sm:mt-2 text-xl sm:text-2xl font-black text-slate-900 dark:text-white tabular-nums">
+            {loading ? '—' : stats.academic_results_count ?? 0}
+          </p>
+          <p className="hidden sm:block mt-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+            {stats.average_academic_score != null ? `Avg ${stats.average_academic_score}%` : 'No grades yet'}
+          </p>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-[20px] border border-slate-100 dark:border-slate-800 shadow-sm">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Friendly Weeks</span>
+          <p className="mt-1.5 sm:mt-2 text-xl sm:text-2xl font-black text-slate-900 dark:text-white tabular-nums">
+            {loading ? '—' : stats.friendly_weeks_count ?? 0}
+          </p>
+          <p className="hidden sm:block mt-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+            Active cohort pairings
+          </p>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-[20px] border border-slate-100 dark:border-slate-800 shadow-sm">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Disbursed</span>
+          <p className="mt-1.5 sm:mt-2 text-lg sm:text-xl font-black text-blue-900 dark:text-yellow-400 tabular-nums">
+            {loading ? '—' : `${(financial.total_all || 0).toLocaleString()} RWF`}
+          </p>
+          <p className="hidden sm:block mt-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+            {financial.record_count || 0} transactions
+          </p>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-[20px] border border-slate-100 dark:border-slate-800 shadow-sm col-span-2 lg:col-span-1">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Pending Requests</span>
+          <p className="mt-1.5 sm:mt-2 text-xl sm:text-2xl font-black text-slate-900 dark:text-white tabular-nums">
+            {loading ? '—' : stats.pending_support_requests_count ?? 0}
+          </p>
+          <p className="hidden sm:block mt-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+            Pending ({stats.support_requests_count ?? 0} total)
+          </p>
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
         <div className="bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-[20px] border border-slate-100 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col justify-between">
           <div>
@@ -35,29 +144,38 @@ export default function AdminDashboard({ currentUser, setCurrentView, onSelectSe
               <h2 className="text-lg font-bold text-slate-800 dark:text-white tracking-tight">Recent Activity</h2>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold uppercase tracking-wider">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                Live Monitor
+                Live Data
               </span>
             </div>
-            <div className="divide-y divide-slate-100 dark:divide-slate-800">
-              {[
-                { user: 'Sarah Miller', action: 'Synced Curriculum Registry', time: '12m ago', icon: RefreshCcw, color: 'text-blue-900 dark:text-yellow-400' },
-                { user: 'System', action: 'NGO Automated Health Sync', time: '1h ago', icon: Database, color: 'text-emerald-600 dark:text-emerald-450' },
-                { user: 'Prof. Robert', action: 'Global Broadcast: Lecture Schedule Updated', time: '2h ago', icon: Megaphone, color: 'text-orange-600 dark:text-orange-450' },
-              ].map((act, i) => (
-                <div key={i} className="py-4 first:pt-0 last:pb-0 flex items-center space-x-4 group cursor-default">
-                  <div className={`p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200/60 dark:border-slate-700 ${act.color} group-hover:scale-105 transition-transform`}>
-                    <act.icon size={16} />
+
+            {loading ? (
+              <div className="flex items-center justify-center gap-2 py-10 text-xs text-slate-400">
+                <LoaderCircle size={16} className="animate-spin" /> Loading recent activity…
+              </div>
+            ) : activities.length === 0 ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400 py-6">
+                No program activity recorded yet.
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                {activities.map((act, i) => (
+                  <div key={`${act.detail}-${i}`} className="py-3.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="font-bold text-slate-800 dark:text-slate-200 text-xs leading-tight truncate">
+                        {act.title}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-0.5">
+                        {act.detail}
+                        {act.created_at ? ` · ${new Date(act.created_at).toLocaleDateString()}` : ''}
+                      </p>
+                    </div>
+                    <ActivityStatus value={act.status} />
                   </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="font-bold text-slate-800 dark:text-slate-200 text-xs leading-tight">{act.user}</p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-0.5">{act.action}</p>
-                  </div>
-                  <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider tabular-nums shrink-0">{act.time}</span>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
-          <button 
+          <button
             type="button"
             onClick={() => {
               if (onSelectSettingsTab) onSelectSettingsTab('general');
@@ -80,11 +198,12 @@ export default function AdminDashboard({ currentUser, setCurrentView, onSelectSe
             {[
               { label: 'User Directory', icon: Users, view: 'users', hash: '#/users' },
               { label: 'Academic Results', icon: BookOpen, view: 'academic-results', hash: '#/academic-results' },
-              { label: 'Cohorts Ops', icon: Users, view: 'cohorts', hash: '#/cohorts' },
-              { label: 'Curriculum Ops', icon: Database, view: 'curriculum', hash: '#/curriculum' },
+              { label: 'Friendly Weeks', icon: Users, view: 'friendly-weeks', hash: '#/friendly-weeks' },
+              { label: 'Support & Assistance', icon: HeartHandshake, view: 'assistance', hash: '#/assistance' },
+              { label: 'Cohorts Ops', icon: Database, view: 'cohorts', hash: '#/cohorts' },
               { label: 'Security & Config', icon: Settings, view: 'settings', hash: '#/settings/general', tab: 'general' }
             ].map((c, i) => (
-              <button 
+              <button
                 key={i}
                 type="button"
                 onClick={() => {
@@ -97,7 +216,9 @@ export default function AdminDashboard({ currentUser, setCurrentView, onSelectSe
                 <span className="w-11 h-11 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700 flex items-center justify-center mb-3 shadow-sm">
                   <c.icon size={22} className="text-blue-900 dark:text-yellow-400 group-hover:scale-105 transition-transform" />
                 </span>
-                <span className="font-bold text-[11px] text-slate-700 dark:text-slate-300 group-hover:text-blue-900 dark:group-hover:text-white uppercase tracking-wider text-center">{c.label}</span>
+                <span className="font-bold text-[11px] text-slate-700 dark:text-slate-300 group-hover:text-blue-900 dark:group-hover:text-white uppercase tracking-wider text-center">
+                  {c.label}
+                </span>
               </button>
             ))}
           </div>

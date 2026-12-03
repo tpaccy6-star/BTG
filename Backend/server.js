@@ -75,7 +75,7 @@ const io = new Server(server, {
     methods: ['GET', 'POST']
   }
 });
-const communicationStaffRoles = ['staff', 'admin', 'teacher'];
+const communicationStaffRoles = ['admin', 'teacher'];
 const onlineSocketCounts = new Map();
 
 io.use(async (socket, next) => {
@@ -154,16 +154,16 @@ const findChatContacts = async (user) => {
     ? { [Op.and]: [
         { id: { [Op.ne]: account.id } },
         {
-        [Op.or]: [
-          { role: { [Op.in]: ['scholar', 'beneficiary'] }, assignedMentorId: account.id },
-          { role: { [Op.in]: communicationStaffRoles } }
-        ]
+          [Op.or]: [
+            { role: 'scholar', assignedMentorId: account.id },
+            { role: { [Op.in]: communicationStaffRoles } }
+          ]
         }
       ] }
     : ['scholar', 'beneficiary'].includes(account.role)
       ? {
           [Op.or]: [
-            { id: account.assignedMentorId, role: 'mentor' },
+            ...(account.assignedMentorId ? [{ id: account.assignedMentorId, role: 'mentor' }] : []),
             { role: { [Op.in]: communicationStaffRoles } }
           ]
         }
@@ -204,12 +204,17 @@ app.get('/api/chat/history', authenticateToken, async (req, res) => {
   try {
     const contacts = await findChatContacts(req.user);
     const contactIds = contacts.map(contact => contact.id);
-    const historyConditions = [
-      { senderId: req.user.id, recipientId: { [Op.in]: contactIds } },
-      { senderId: { [Op.in]: contactIds }, recipientId: req.user.id }
-    ];
+    const historyConditions = contactIds.length > 0
+      ? [
+          { senderId: req.user.id, recipientId: { [Op.in]: contactIds } },
+          { senderId: { [Op.in]: contactIds }, recipientId: req.user.id }
+        ]
+      : [];
     if (req.user.role !== 'mentor') {
       historyConditions.push({ recipientId: 'group-all' });
+    }
+    if (historyConditions.length === 0) {
+      return res.json([]);
     }
 
     const messages = await Message.findAll({

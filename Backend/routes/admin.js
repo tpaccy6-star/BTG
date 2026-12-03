@@ -1,7 +1,8 @@
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
-import { Lesson, Announcement } from '../models.js';
+import sequelize from '../database.js';
+import models, { Lesson, Announcement } from '../models.js';
 import { authenticateToken } from '../middleware/auth.js';
 
 const router = express.Router();
@@ -13,7 +14,31 @@ router.post('/backup', authenticateToken, async (req, res) => {
     return res.status(403).json({ error: 'Access denied. Administrator privileges required.' });
   }
   try {
+    if (!fs.existsSync(backupsDir)) {
+      fs.mkdirSync(backupsDir, { recursive: true });
+    }
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const dialect = sequelize.getDialect();
+
+    if (dialect === 'postgres') {
+      const filename = `database_backup_${timestamp}.json`;
+      const destPath = path.join(backupsDir, filename);
+      const snapshot = { exportedAt: new Date().toISOString(), dialect: 'postgres', tables: {} };
+      for (const [name, Model] of Object.entries(models)) {
+        snapshot.tables[name] = await Model.findAll({ raw: true });
+      }
+      fs.writeFileSync(destPath, JSON.stringify(snapshot, null, 2), 'utf8');
+      return res.json({
+        success: true,
+        message: 'PostgreSQL snapshot backup created successfully.',
+        backup: {
+          filename,
+          timestamp: new Date(),
+          size: (fs.statSync(destPath).size / 1024).toFixed(1) + ' KB'
+        }
+      });
+    }
+
     const filename = `database_backup_${timestamp}.sqlite`;
     const destPath = path.join(backupsDir, filename);
     const sourcePath = './database.sqlite';
@@ -66,7 +91,7 @@ router.get('/backups', authenticateToken, (req, res) => {
   try {
     const files = fs.readdirSync(backupsDir);
     const backups = files
-      .filter(file => file.startsWith('database_backup_') && file.endsWith('.sqlite'))
+      .filter(file => /^database_backup_.*\.(sqlite|json)$/i.test(file))
       .map(file => {
         const filePath = path.join(backupsDir, file);
         const stats = fs.statSync(filePath);

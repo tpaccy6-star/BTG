@@ -1,21 +1,18 @@
 import React, { useState, useEffect } from 'react';
 import { 
   Home, BookOpen, FileText, MessageCircle, Users,
-  CheckCircle2, User, PanelLeftClose, PanelLeftOpen, Bell, Sun, Moon
+  CheckCircle2, User, PanelLeftClose, PanelLeftOpen, Bell, Sun, Moon, HeartHandshake
 } from 'lucide-react';
 import { AnimatePresence } from 'framer-motion';
 
 // Import modular layouts and views
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
-import Footer from './components/Footer';
 import LoginPage from './views/LoginPage';
 import ScholarDashboard from './views/ScholarDashboard';
 import TeacherDashboard from './views/TeacherDashboard';
 import AdminDashboard from './views/AdminDashboard';
-import CatalogView from './views/CatalogView';
 import LessonView from './views/LessonView';
-import TasksView from './views/TasksView';
 import DirectMessagesView from './views/DirectMessagesView';
 import ProfileView from './views/ProfileView';
 
@@ -29,8 +26,6 @@ import SettingsView from './views/SettingsView';
 import ProgramWorkspace from './views/ProgramWorkspace';
 
 const programWorkspaceViews = new Set([
-  'programs',
-  'reports',
   'academic-results',
   'friendly-weeks',
   'mentorship',
@@ -42,9 +37,7 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState(null);
   const [userRole, setUserRole] = useState('scholar');
   const [currentView, setCurrentView] = useState('dashboard');
-  const [catalogPillar, setCatalogPillar] = useState('entrepreneur');
   const [curriculumPillar, setCurriculumPillar] = useState('career');
-  const [taskTab, setTaskTab] = useState('due');
   const [settingsTab, setSettingsTab] = useState('general');
   const [isDesktopSidebarOpen, setIsDesktopSidebarOpen] = useState(true);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
@@ -119,9 +112,9 @@ export default function App() {
   // --- 2. Synchronize navigation state with window hash ---
   useEffect(() => {
     const validViews = [
-      'dashboard', 'catalog', 'lesson', 'tasks', 'programs',
-      'chat', 'profile', 'scholars', 'grading', 'users',
-      'curriculum', 'reports', 'academic-results', 'friendly-weeks',
+      'dashboard', 'lesson',
+      'chat', 'profile', 'scholars', 'users',
+      'curriculum', 'academic-results', 'friendly-weeks',
       'mentorship', 'assistance', 'settings', 'cohorts', 'announcements'
     ];
     const validPillars = ['career', 'entrepreneur', 'english', 'life'];
@@ -132,12 +125,20 @@ export default function App() {
       const hash = window.location.hash;
       if (hash && hash !== '#/login' && hash !== '#/home') {
         const clean = hash.replace(/^#\//, '');
-        const [view, sub] = clean.split('/');
+        const [view, sub, sub2] = clean.split('/');
+        if (view === 'programs' || view === 'reports') {
+          setCurrentView('dashboard');
+          window.location.hash = '#/dashboard';
+          return;
+        }
+        if (view === 'catalog' || view === 'tasks' || view === 'grading') {
+          setCurrentView('mentorship');
+          window.location.hash = '#/mentorship';
+          return;
+        }
         if (validViews.includes(view)) {
           setCurrentView(view);
-          if (view === 'catalog' && validPillars.includes(sub)) setCatalogPillar(sub);
           if (view === 'curriculum' && validPillars.includes(sub)) setCurriculumPillar(sub);
-          if (view === 'tasks' && validTaskTabs.includes(sub)) setTaskTab(sub);
           if (view === 'settings' && validSettingsTabs.includes(sub)) setSettingsTab(sub);
         }
       }
@@ -167,16 +168,16 @@ export default function App() {
   useEffect(() => {
     if (!isLoggedIn || userRole !== 'mentor') return;
     const allowedMentorViews = [
-      'chat', 'profile', 'announcements', 'tasks', 'grading', 'scholars',
-      'programs', 'reports', 'academic-results', 'friendly-weeks', 'mentorship'
+      'chat', 'profile', 'settings', 'announcements', 'scholars',
+      'academic-results', 'friendly-weeks', 'mentorship', 'lesson'
     ];
     if (!allowedMentorViews.includes(currentView)) {
-      setCurrentView('tasks');
-      window.location.hash = '#/tasks';
+      setCurrentView('scholars');
+      window.location.hash = '#/scholars';
     }
   }, [isLoggedIn, userRole, currentView]);
 
-  // --- 3. Load curriculum catalog once authenticated ---
+  // --- 3. Load curriculum lessons once authenticated ---
   useEffect(() => {
     if (!isLoggedIn) return;
 
@@ -244,9 +245,7 @@ export default function App() {
 
   const handleTreeNavigate = ({ view, subType, subValue, hash }) => {
     setCurrentView(view);
-    if (subType === 'catalog' && subValue) setCatalogPillar(subValue);
     if (subType === 'curriculum' && subValue) setCurriculumPillar(subValue);
-    if (subType === 'tasks' && subValue) setTaskTab(subValue);
     if (subType === 'settings' && subValue) setSettingsTab(subValue);
     window.location.hash = hash || `#/${view}`;
   };
@@ -273,28 +272,27 @@ export default function App() {
     let items = [];
     if (userRole === 'mentor') {
       items = [
-        { id: 'tasks', icon: FileText, label: 'Grading' },
         { id: 'scholars', icon: Users, label: 'Scholars' },
-        { id: 'programs', icon: BookOpen, label: 'Programs' },
+        { id: 'academic-results', icon: BookOpen, label: 'Results' },
+        { id: 'mentorship', icon: HeartHandshake, label: 'Mentorship' },
         { id: 'chat', icon: MessageCircle, label: 'Messages' },
         { id: 'profile', icon: User, label: 'Profile' }
       ];
     } else if (userRole === 'scholar' || userRole === 'beneficiary') {
       items = [
         { id: 'dashboard', icon: Home, label: 'Dashboard' },
-        { id: 'catalog', icon: BookOpen, label: 'Catalog' },
-        { id: 'tasks', icon: FileText, label: 'Tasks' },
+        { id: 'academic-results', icon: BookOpen, label: 'Results' },
+        { id: 'assistance', icon: HeartHandshake, label: 'Support' },
         { id: 'chat', icon: MessageCircle, label: 'Chat' },
-        { id: 'programs', icon: BookOpen, label: 'Programs' },
         { id: 'profile', icon: User, label: 'Profile' }
       ];
     } else {
-      // Mentor/Teacher/Admin
+      // Teacher/Admin
       items = [
         { id: 'dashboard', icon: Home, label: 'Hub' },
-        { id: 'tasks', icon: FileText, label: 'Grading' },
+        { id: 'academic-results', icon: BookOpen, label: 'Results' },
+        { id: 'assistance', icon: HeartHandshake, label: 'Support' },
         { id: 'chat', icon: MessageCircle, label: 'DMs' },
-        { id: 'programs', icon: BookOpen, label: 'Programs' },
         { id: 'profile', icon: User, label: 'Profile' }
       ];
     }
@@ -307,7 +305,7 @@ export default function App() {
         >
           {items.map((item) => {
             const isActive = currentView === item.id
-              || (item.id === 'programs' && programWorkspaceViews.has(currentView));
+              || (item.id === 'mentorship' && currentView === 'lesson');
             return (
               <button
                 key={item.id}
@@ -349,9 +347,7 @@ export default function App() {
         userRole={userRole}
         currentView={currentView}
         subRoutes={{
-          catalog: catalogPillar,
           curriculum: curriculumPillar,
-          tasks: taskTab,
           settings: settingsTab,
         }}
         onNavigate={handleTreeNavigate}
@@ -383,7 +379,7 @@ export default function App() {
             <div className="w-full max-w-[1440px] mx-auto h-full">
               <AnimatePresence mode="wait">
                 {currentView === 'dashboard' && (userRole === 'scholar' || userRole === 'beneficiary') && (
-                  <ScholarDashboard currentUser={currentUser} setCurrentView={setCurrentView} onSelectPillar={setCatalogPillar} onSelectLesson={setSelectedLessonId} lessons={lessons} key="scholar-dash" />
+                  <ScholarDashboard currentUser={currentUser} setCurrentView={setCurrentView} key="scholar-dash" />
                 )}
                 {currentView === 'dashboard' && userRole === 'teacher' && (
                   <TeacherDashboard currentUser={currentUser} setCurrentView={setCurrentView} key="teacher-dash" />
@@ -395,14 +391,8 @@ export default function App() {
                   <ScholarsView currentUser={currentUser} setCurrentView={setCurrentView} lessons={lessons} key="mentor-dash" />
                 )}
                 
-                {currentView === 'catalog' && (
-                  <CatalogView currentUser={currentUser} setCurrentView={setCurrentView} lessons={lessons} onSelectLesson={setSelectedLessonId} selectedPillar={catalogPillar} onSelectPillar={setCatalogPillar} key="catalog" />
-                )}
                 {currentView === 'lesson' && (
                   <LessonView currentUser={currentUser} lessons={lessons} selectedLessonId={selectedLessonId} setCurrentView={setCurrentView} onUpdateUser={refreshUserSession} key="lesson" />
-                )}
-                {(currentView === 'tasks' || currentView === 'grading') && (
-                  <TasksView currentUser={currentUser} userRole={userRole} lessons={lessons} onUpdateUser={refreshUserSession} activeTaskTab={taskTab} onSelectTaskTab={setTaskTab} key="tasks" />
                 )}
                 {currentView === 'scholars' && (
                   <ScholarsView currentUser={currentUser} setCurrentView={setCurrentView} lessons={lessons} key="scholars" />
@@ -428,7 +418,17 @@ export default function App() {
                   <UsersDirectoryView key="users" />
                 )}
                 {currentView === 'settings' && (
-                  <SettingsView currentUser={currentUser} userRole={userRole} onLogout={handleLogout} onUpdateUser={refreshUserSession} activeTab={settingsTab} onSelectTab={setSettingsTab} key="settings" />
+                  <SettingsView
+                    currentUser={currentUser}
+                    userRole={userRole}
+                    onLogout={handleLogout}
+                    onUpdateUser={refreshUserSession}
+                    activeTab={settingsTab}
+                    onSelectTab={setSettingsTab}
+                    setCurrentView={setCurrentView}
+                    isDarkMode={isDarkMode}
+                    key="settings"
+                  />
                 )}
 
                 {programWorkspaceViews.has(currentView) && (
@@ -447,7 +447,6 @@ export default function App() {
               </AnimatePresence>
             </div>
           </div>
-          <Footer isDarkMode={isDarkMode} setCurrentView={setCurrentView} />
         </div>
 
         {/* Mobile bottom nav layout */}

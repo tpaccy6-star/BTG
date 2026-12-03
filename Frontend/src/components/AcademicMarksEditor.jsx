@@ -35,7 +35,7 @@ function toEditableRows(record) {
       module_name: mod.module_name || '',
       credits: mod.credits === 0 ? '0' : String(mod.credits ?? ''),
       marks: mod.marks ?? '',
-      max_marks: mod.max_marks ?? 100,
+      max_marks: 100,
       aggregate: mod.aggregate || '',
       aggregateManual: false
     }));
@@ -80,13 +80,12 @@ export default function AcademicMarksEditor({
         if (field === 'aggregate') {
           next.aggregateManual = Boolean(String(value).trim());
         }
-        if (field === 'marks' || field === 'max_marks') {
+        if (field === 'marks') {
           const numMarks = Number(next.marks);
-          const numMax = Number(next.max_marks) > 0 ? Number(next.max_marks) : 100;
           if (!next.aggregateManual) {
             next.aggregate = next.marks === '' || !Number.isFinite(numMarks)
               ? ''
-              : computeAggregate((numMarks / numMax) * 100);
+              : computeAggregate((numMarks / 100) * 100);
           }
         }
         return next;
@@ -122,7 +121,7 @@ export default function AcademicMarksEditor({
       const m = populated[i];
       const code = String(m.module_code || '').trim();
       const marks = Number(m.marks);
-      const maxMarks = Number(m.max_marks) > 0 ? Number(m.max_marks) : 100;
+      const maxMarks = 100;
       const credits = m.credits === '' || m.credits == null ? 0 : Number(m.credits);
       if (!code) {
         setLocalError(`Enter a module code on row ${i + 1}.`);
@@ -137,7 +136,7 @@ export default function AcademicMarksEditor({
         return;
       }
       if (marks > maxMarks) {
-        setLocalError(`Marks (${marks}) cannot exceed max (${maxMarks}) for ${code}.`);
+        setLocalError(`Marks (${marks}) cannot exceed 100 for ${code}.`);
         return;
       }
       cleanedModules.push({
@@ -401,6 +400,7 @@ export default function AcademicMarksEditor({
                     type="number"
                     aria-label={`Marks ${idx + 1}`}
                     min="0"
+                    max="100"
                     step="0.01"
                     value={row.marks}
                     onChange={(e) => updateModuleRow(row.localKey, 'marks', e.target.value)}
@@ -409,20 +409,19 @@ export default function AcademicMarksEditor({
                   />
                 </label>
 
-                <label className="col-span-1 block min-w-0 lg:order-6">
+                <div className="col-span-1 block min-w-0 lg:order-6">
                   <span className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400 lg:hidden">
                     Max Marks
                   </span>
                   <input
                     type="number"
-                    aria-label={`Max marks ${idx + 1}`}
-                    min="1"
-                    step="any"
-                    value={row.max_marks}
-                    onChange={(e) => updateModuleRow(row.localKey, 'max_marks', e.target.value)}
-                    className={`${academicCompactInputClass} min-w-0`}
+                    aria-label={`Max marks ${idx + 1} (fixed at 100)`}
+                    value={100}
+                    readOnly
+                    disabled
+                    className={`${academicCompactInputClass} min-w-0 cursor-not-allowed bg-slate-100 text-center font-black text-slate-500 dark:bg-slate-800 dark:text-slate-400`}
                   />
-                </label>
+                </div>
 
                 <div className="col-span-1 min-w-0 lg:order-7">
                   <span className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400 lg:hidden">

@@ -6,7 +6,7 @@ import { upload } from '../middleware/upload.js';
 
 const router = express.Router();
 
-// 3. Lessons Catalog Route
+// 3. Lessons Route
 router.get('/', authenticateToken, async (req, res) => {
   try {
     let lessons;

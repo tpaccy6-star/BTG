@@ -89,10 +89,10 @@ router.delete('/admin/cohorts/:id', authenticateToken, async (req, res) => {
 });
 
 
-// 27. Get Members of a Specific Cohort (Admin Only)
+// 27. Get Members of a Specific Cohort (Admin / Teacher)
 router.get('/admin/cohorts/:id/members', authenticateToken, async (req, res) => {
-  if (req.user.role !== 'admin') {
-    return res.status(403).json({ error: 'Access denied. Admin privileges required.' });
+  if (!['admin', 'teacher'].includes(req.user.role)) {
+    return res.status(403).json({ error: 'Access denied. Admin or Teacher privileges required.' });
   }
   const { id } = req.params;
   try {

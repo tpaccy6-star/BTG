@@ -24,20 +24,15 @@ export default function Header({
   const detailLabel = currentUser?.yearLevel || 'Active Participant';
   const viewLabel = ({
     dashboard: 'Dashboard',
-    catalog: 'Learning catalog',
     lesson: 'Lesson desk',
-    tasks: 'Tasks & submissions',
     chat: 'Messages',
     profile: 'My profile',
     scholars: 'Scholar roster',
-    grading: 'Grading',
     cohorts: 'Cohorts',
     curriculum: 'Curriculum',
     announcements: 'Announcements',
     users: 'User directory',
     settings: 'System settings',
-    programs: 'Program suite',
-    reports: 'Reports',
     'academic-results': 'Academic results',
     'friendly-weeks': 'Friendly Weeks',
     mentorship: 'Mentorship',
@@ -77,7 +72,7 @@ export default function Header({
           </div>
           <div className="min-w-0 leading-tight">
             <h1 className="truncate font-display font-bold text-sm text-blue-900 dark:text-white">Rise Her</h1>
-            <span className="block truncate text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Generation Rise</span>
+            <span className="hidden sm:block truncate text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Generation Rise</span>
           </div>
         </div>
 
@@ -155,7 +150,7 @@ export default function Header({
                   <User size={14} className="text-slate-400" />
                   <span>View Profile</span>
                 </button>
-                {userRole !== 'mentor' && <button
+                <button
                   onClick={() => {
                     setCurrentView('settings');
                     window.location.hash = '#/settings';
@@ -167,7 +162,7 @@ export default function Header({
                 >
                   <Settings size={14} className="text-slate-400" />
                   <span>Settings</span>
-                </button>}
+                </button>
                 <div className={`border-t my-1 ${isDarkMode ? 'border-slate-800' : 'border-slate-100'}`} />
                 <button
                   onClick={() => {

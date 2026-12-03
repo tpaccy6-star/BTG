@@ -6,8 +6,66 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import ConfirmModal from '../components/ConfirmModal';
+import LegalModal from '../components/LegalModal';
 
-export default function SettingsView({ currentUser, userRole, onLogout, onUpdateUser, activeTab: controlledTab, onSelectTab }) {
+function SettingsFooterInfoCard({ setCurrentView }) {
+  const currentYear = new Date().getFullYear();
+  const [legalOpen, setLegalOpen] = useState(false);
+  const [legalTab, setLegalTab] = useState('support');
+
+  const openLegal = (tab) => {
+    setLegalTab(tab);
+    setLegalOpen(true);
+  };
+
+  return (
+    <>
+      <div className="bg-white dark:bg-slate-900 p-6 rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-black text-slate-900 dark:text-white tracking-tight">
+              Generation Rise Foundation · Rise Her Project
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              &copy; {currentYear} All rights reserved.
+            </p>
+          </div>
+          <div className="inline-flex items-center space-x-2 bg-slate-100/70 dark:bg-slate-800/70 px-3 py-1.5 rounded-full border border-slate-200/60 dark:border-slate-700/60 w-fit">
+            <span className="relative flex h-2 w-2">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+            </span>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+              Systems Operational
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+          <button type="button" onClick={() => openLegal('support')} className="rise-link-pill !py-1.5 !px-3">
+            Support
+          </button>
+          <button type="button" onClick={() => openLegal('privacy')} className="rise-link-pill !py-1.5 !px-3">
+            Privacy Policy
+          </button>
+          <button type="button" onClick={() => openLegal('terms')} className="rise-link-pill !py-1.5 !px-3">
+            Terms of Service
+          </button>
+        </div>
+      </div>
+
+      <LegalModal
+        isOpen={legalOpen}
+        onClose={() => setLegalOpen(false)}
+        activeTab={legalTab}
+        onSelectTab={setLegalTab}
+        setCurrentView={setCurrentView}
+      />
+    </>
+  );
+}
+
+export default function SettingsView({ currentUser, userRole, onLogout, onUpdateUser, activeTab: controlledTab, onSelectTab, setCurrentView }) {
   // Global States
   const [localTab, setLocalTab] = useState('general'); // 'general', 'users', 'lessons', 'announcements', 'submissions'
   const activeTab = controlledTab || localTab;
@@ -746,8 +804,8 @@ export default function SettingsView({ currentUser, userRole, onLogout, onUpdate
     return (
       <motion.div initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-8 max-w-4xl">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Account Preferences</h1>
-          <p className="text-slate-500 dark:text-slate-400 font-medium text-sm mt-1">Configure your personal alerts, notification preferences, and account info.</p>
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Account Preferences</h1>
+          <p className="hidden sm:block text-slate-500 dark:text-slate-400 font-medium text-sm mt-1">Configure your personal alerts, notification preferences, and account info.</p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
@@ -778,7 +836,7 @@ export default function SettingsView({ currentUser, userRole, onLogout, onUpdate
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="font-bold text-xs text-slate-800 dark:text-white">Email Digest Alert</p>
-                    <p className="text-[9px] text-slate-400 dark:text-slate-500 font-medium mt-0.5">Receive notifications of assignments, grades, and broadcasts directly to your email.</p>
+                    <p className="hidden sm:block text-[9px] text-slate-400 dark:text-slate-500 font-medium mt-0.5">Receive notifications of assignments, grades, and broadcasts directly to your email.</p>
                   </div>
                   <button onClick={() => setEmailAlerts(!emailAlerts)} className={`w-12 h-6 rounded-full transition-all relative ${emailAlerts ? 'bg-blue-900 dark:bg-yellow-450' : 'bg-slate-200 dark:bg-slate-800'}`}>
                     <div className={`w-4 h-4 bg-white dark:bg-slate-950 rounded-full shadow absolute top-1 transition-all ${emailAlerts ? 'right-1' : 'left-1'}`} />
@@ -788,7 +846,7 @@ export default function SettingsView({ currentUser, userRole, onLogout, onUpdate
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="font-bold text-xs text-slate-800 dark:text-white">Browser Push Notifications</p>
-                    <p className="text-[9px] text-slate-400 dark:text-slate-500 font-medium mt-0.5">Alerts when new chat logs or broadcast bulletins are published.</p>
+                    <p className="hidden sm:block text-[9px] text-slate-400 dark:text-slate-500 font-medium mt-0.5">Alerts when new chat logs or broadcast bulletins are published.</p>
                   </div>
                   <button onClick={() => setPushAlerts(!pushAlerts)} className={`w-12 h-6 rounded-full transition-all relative ${pushAlerts ? 'bg-blue-900 dark:bg-yellow-450' : 'bg-slate-200 dark:bg-slate-800'}`}>
                     <div className={`w-4 h-4 bg-white dark:bg-slate-950 rounded-full shadow absolute top-1 transition-all ${pushAlerts ? 'right-1' : 'left-1'}`} />
@@ -799,8 +857,10 @@ export default function SettingsView({ currentUser, userRole, onLogout, onUpdate
 
             <div className="bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm space-y-6">
               <h3 className="text-base font-bold text-slate-800 dark:text-white border-b border-slate-50 dark:border-slate-800 pb-3 flex items-center"><Shield size={16} className="text-blue-900 dark:text-yellow-450 mr-2" /> Account Security</h3>
-              <p className="text-xs text-slate-400 dark:text-slate-400 font-medium leading-relaxed font-semibold">For password adjustments or modifications to enrollment records, contact the NGO system administrator at <span className="font-bold text-blue-900 dark:text-yellow-450">admin@generationrise.org</span>.</p>
+              <p className="text-xs text-slate-400 dark:text-slate-400 font-medium leading-relaxed font-semibold">For password adjustments or modifications to enrollment records, visit My Profile or contact the NGO system administrator at <span className="font-bold text-blue-900 dark:text-yellow-450">admin@generationrise.org</span>.</p>
             </div>
+
+            <SettingsFooterInfoCard setCurrentView={setCurrentView} />
           </div>
         </div>
       </motion.div>
@@ -820,8 +880,8 @@ export default function SettingsView({ currentUser, userRole, onLogout, onUpdate
       {/* Admin Title & Info */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">System Controls & Admin Hub</h1>
-          <p className="text-slate-500 dark:text-slate-400 font-medium text-sm mt-1">Super-user configuration portal with complete database operations and dashboard management panels.</p>
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">System Controls & Admin Hub</h1>
+          <p className="hidden sm:block text-slate-500 dark:text-slate-400 font-medium text-sm mt-1">Super-user configuration portal with complete database operations and dashboard management panels.</p>
         </div>
         <div className="flex items-center space-x-2 bg-blue-900/10 dark:bg-blue-950/30 text-blue-900 dark:text-blue-400 px-3.5 py-1.5 rounded-full border border-blue-900/20 dark:border-blue-900/40 text-xs font-bold uppercase tracking-wider">
           <Shield size={12} className="mr-1.5" /> Operations Console
@@ -1823,6 +1883,7 @@ export default function SettingsView({ currentUser, userRole, onLogout, onUpdate
         )}
       </AnimatePresence>
 
+      <SettingsFooterInfoCard setCurrentView={setCurrentView} />
     </motion.div>
   );
 }

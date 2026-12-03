@@ -153,7 +153,7 @@ export default function TeacherDashboard({ currentUser, setCurrentView }) {
             <div className="grid grid-cols-1 gap-2.5">
               {[
                 { title: 'Create & Modify Lessons', desc: 'Add handouts, study notes & covers', action: 'curriculum', url: '#/curriculum' },
-                { title: 'Grade Student Tasks', desc: 'Score homework & write feedback comments', action: 'tasks', url: '#/tasks' },
+                { title: 'Review Academic Results', desc: 'Inspect scholar transcripts & module averages', action: 'academic-results', url: '#/academic-results' },
                 { title: 'Broadcast Bulletins', desc: 'Post push-alerts to scholar dashboards', action: 'announcements', url: '#/announcements' }
               ].map((tool, idx) => (
                 <button

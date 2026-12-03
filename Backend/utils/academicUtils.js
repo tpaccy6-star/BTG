@@ -46,8 +46,7 @@ export function parseRawModules(rawModules) {
     ).trim();
     const creditsRaw = item.credits === '' || item.credits == null ? 0 : Number(item.credits);
     const marksRaw = Number(item.marks ?? item.score);
-    const maxRaw = item.max_marks ?? item.maxMarks ?? item.max_score;
-    const maxMarks = maxRaw === '' || maxRaw == null ? 100 : Number(maxRaw);
+    const maxMarks = 100;
 
     if (!moduleCode || moduleCode.length > 60) {
       return { error: `Module row ${index + 1} requires a module code (1–60 characters).` };
@@ -61,11 +60,8 @@ export function parseRawModules(rawModules) {
     if (!Number.isFinite(marksRaw) || marksRaw < 0) {
       return { error: `Marks on module ${moduleCode} must be 0 or greater.` };
     }
-    if (!Number.isFinite(maxMarks) || maxMarks <= 0) {
-      return { error: `Maximum marks on module ${moduleCode} must be greater than 0.` };
-    }
     if (marksRaw > maxMarks) {
-      return { error: `Marks (${marksRaw}) cannot exceed maximum marks (${maxMarks}) on module ${moduleCode}.` };
+      return { error: `Marks (${marksRaw}) cannot exceed 100 on module ${moduleCode}.` };
     }
 
     const percentage = roundTwo((marksRaw / maxMarks) * 100);
@@ -101,8 +97,7 @@ export function parseTemplateModules(rawModules) {
       item.module_name ?? item.moduleName ?? item.name ?? ''
     ).trim();
     const creditsRaw = item.credits === '' || item.credits == null ? 0 : Number(item.credits);
-    const maxRaw = item.max_marks ?? item.maxMarks ?? item.max_score;
-    const maxMarks = maxRaw === '' || maxRaw == null ? 100 : Number(maxRaw);
+    const maxMarks = 100;
 
     if (!moduleCode || moduleCode.length > 60) {
       return { error: `Template module row ${index + 1} requires a module code (1–60 characters).` };
@@ -113,15 +108,12 @@ export function parseTemplateModules(rawModules) {
     if (!Number.isFinite(creditsRaw) || creditsRaw < 0) {
       return { error: `Template credits on module ${moduleCode} must be 0 or greater.` };
     }
-    if (!Number.isFinite(maxMarks) || maxMarks <= 0) {
-      return { error: `Template maximum marks on module ${moduleCode} must be greater than 0.` };
-    }
 
     normalized.push({
       module_code: moduleCode,
       module_name: moduleName,
       credits: roundTwo(creditsRaw),
-      max_marks: roundTwo(maxMarks)
+      max_marks: maxMarks
     });
   }
 

@@ -19,12 +19,12 @@ function createSqliteSequelize() {
 
 let sequelize;
 
-const databaseUrl = process.env.DATABASE_URL?.trim();
+const databaseUrl = (process.env.DATABASE_URL || process.env.DB)?.trim();
 
 if (databaseUrl) {
   const requiresSsl =
     process.env.NODE_ENV === 'production' ||
-    /render\.com|sslmode=require/i.test(databaseUrl);
+    /render\.com|neon\.tech|sslmode=require/i.test(databaseUrl);
 
   let pgSequelize = null;
   try {
@@ -40,11 +40,12 @@ if (databaseUrl) {
               }
             }
           : {}),
-        connectionTimeoutMillis: 5000
+        connectionTimeoutMillis: 15000
       }
     });
     await pgSequelize.authenticate();
     sequelize = pgSequelize;
+    console.log('Database connected: PostgreSQL');
   } catch (err) {
     if (pgSequelize) {
       await pgSequelize.close().catch(() => {});

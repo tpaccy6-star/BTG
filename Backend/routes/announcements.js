@@ -10,13 +10,21 @@ router.get('/', authenticateToken, async (req, res) => {
   try {
     const whereClause = {};
     if (req.user.role !== 'admin' && req.user.role !== 'teacher') {
-      whereClause[Op.or] = [
-        { targetRole: 'all' },
-        { targetRole: req.user.role }
+      whereClause[Op.and] = [
+        {
+          [Op.or]: [
+            { targetRole: 'all' },
+            { targetRole: null },
+            { targetRole: req.user.role }
+          ]
+        },
+        {
+          [Op.or]: [
+            { targetCohortId: null },
+            ...(req.user.cohortId ? [{ targetCohortId: req.user.cohortId }] : [])
+          ]
+        }
       ];
-      if (req.user.cohortId) {
-        whereClause[Op.or].push({ targetCohortId: req.user.cohortId });
-      }
     }
 
     const announcements = await Announcement.findAll({

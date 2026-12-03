@@ -58,7 +58,7 @@ export default function LandingPage({ onEnterPortal }) {
   // Guide search entries
   const guideTopics = [
     { id: 'start', title: 'Onboarding & Quick Start', category: 'onboard', content: 'Sign up or login via the credentials provided by the NGO directors. Use the "Enter Portal" button to access the user validation desk.', icon: HelpCircle },
-    { id: 'curriculum', title: 'Curriculum & Lectures', category: 'catalog', content: 'Access your coursework inside the "Catalog" tab. Read handouts, view sequence lock details, and watch video lectures past 90% to mark tasks complete.', icon: BookOpen },
+    { id: 'curriculum', title: 'Curriculum & Lectures', category: 'mentorship', content: 'Access your coursework inside the "Mentorship" section. Read handouts, view sequence lock details, and watch video lectures past 90% to mark tasks complete.', icon: BookOpen },
     { id: 'tasks', title: 'Homework Submissions', category: 'tasks', content: 'Upload files (PDF, DOCX, or images up to 5MB) on the lesson desk right-hand sidebar. Your submissions will immediately flag to your assigned mentor.', icon: FileText },
     { id: 'chat', title: 'Direct Mentor Messaging', category: 'chat', content: 'Ask questions or request guidance by choosing "Mentor Chat" to reach your mentor in a real-time messaging layout.', icon: Users }
   ];
@@ -459,7 +459,7 @@ export default function LandingPage({ onEnterPortal }) {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
               {[
                 { id: 'start', title: '1. Onboarding' },
-                { id: 'curriculum', title: '2. Study Catalog' },
+                { id: 'curriculum', title: '2. Mentorship Modules' },
                 { id: 'tasks', title: '3. Submit Tasks' },
                 { id: 'chat', title: '4. Direct Chat' }
               ].map(sec => {
@@ -580,7 +580,7 @@ export default function LandingPage({ onEnterPortal }) {
               <h3 className="font-black text-blue-955 text-sm flex items-center border-b border-slate-50 pb-3"><ThumbsUp size={16} className="mr-2 text-blue-900" /> Quick Start Guide</h3>
               <ul className="space-y-3 text-xs leading-relaxed text-slate-505 font-medium">
                 <li className="flex items-start"><ChevronRight size={14} className="mr-2 text-blue-900 shrink-0 mt-0.5" /> <strong>Credentials:</strong> Default logins are: \`scholar@generationrise.org\`, \`mentor@generationrise.org\`, \`teacher@generationrise.org\`, or \`admin@generationrise.org\` (all passwords are \`password123\`).</li>
-                <li className="flex items-start"><ChevronRight size={14} className="mr-2 text-blue-900 shrink-0 mt-0.5" /> <strong>Role Testing:</strong> To fully test the evaluation flow, submit homework as a scholar, log out, log in as a mentor, open the task in the Grading tab, and submit a score.</li>
+                <li className="flex items-start"><ChevronRight size={14} className="mr-2 text-blue-900 shrink-0 mt-0.5" /> <strong>Role Testing:</strong> To fully test the evaluation flow, submit homework as a scholar, log out, log in as a mentor, open the task under Mentorship &rarr; Grading, and submit a score.</li>
               </ul>
             </div>
 

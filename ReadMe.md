@@ -14,7 +14,7 @@ The **Generation Rise Portal** is a premium, responsive full-stack ecosystem des
 
 ### 1. Scholar (Student) Workspace
 Designed to be engaging, encouraging, and easy to navigate on any device.
-* **Interactive Curriculum Catalog:** Browse learning modules across core pillars (*Career Readiness, Entrepreneurship, Professional English, Life Skills*). Features sequential unlocking to ensure organized study paths.
+* **Mentorship Learning Modules:** Browse learning modules inside Mentorship across core pillars (*Career Readiness, Entrepreneurship, Professional English, Life Skills*). Features sequential unlocking to ensure organized study paths.
 * **Lecture Study Desk:** Dynamic video player with an interactive checklist that tracks progress (*Watch Video, Read Reference, Complete Quiz*). Videos watched past 90% automatically check off progress.
 * **Homework Submissions:** Submit documents, PDFs, or images for grading.
 * **Daily Study Streak Tracker:** Build consistent study habits with an active daily check-in streak counter, XP rewards, and milestone badges.
@@ -93,7 +93,7 @@ You will need Git and the current Node.js LTS release installed.
 
 ## Rise Her Project Integration
 
-The **Rise Her** project is integrated into the Generation Rise Foundation portal, using one unified frontend, API, database, and sign-in. The interface uses the Generation Rise visual identity, Quicksand headings, Nunito Sans body type, and the foundation brand mark while managing learning catalogs, cohorts, scholar profiles, mentor chats, and program assistance.
+The **Rise Her** project is integrated into the Generation Rise Foundation portal, using one unified frontend, API, database, and sign-in. The interface uses the Generation Rise visual identity, Quicksand headings, Nunito Sans body type, and the foundation brand mark while managing mentorship learning modules, cohorts, scholar profiles, mentor chats, and program assistance.
 
 The program API is mounted at `/api/program`. It supports program dashboards; cohort member management; report submission, staff review, attachments, and AI-assisted drafting; academic results and reviews; Friendly Weeks pair generation and management; mentorship plans; support requests and assistance records; notifications through the existing notification API; and CSV exports. The React Program Suite reads and writes these APIs.
 

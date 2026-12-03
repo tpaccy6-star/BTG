@@ -26,7 +26,7 @@ graph TD
 ### 1. The Scholar (Student) Workspace
 Designed to be engaging, encouraging, and easy to navigate for scholars on any device.
 
-* **Interactive Curriculum Catalog:** 
+* **Mentorship Learning Modules:** 
   - Scholars can browse learning modules organized across four core pillars: *Career Readiness*, *Entrepreneurship*, *Professional English*, and *Life Skills*.
   - **Sequential Unlocking:** Modules unlock in a strict sequence (e.g., Lesson 2 only becomes accessible once Lesson 1 is completed/submitted), keeping study paths organized.
   - Hover tooltips explain exactly which preceding module needs to be finished to unlock the next card.

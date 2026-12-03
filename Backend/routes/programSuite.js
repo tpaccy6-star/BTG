@@ -17,6 +17,7 @@ import {
   ProgramFriendlyWeek,
   ProgramMentorship,
   ProgramAssistance,
+  ProgramSupportRequest,
   ProgramAttachment
 } from '../models.js';
 import {
@@ -50,6 +51,26 @@ const attachmentTypes = new Map([
   ['.xls', 'application/vnd.ms-excel'],
   ['.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']
 ]);
+const supportAttachmentTypes = new Map([
+  ...attachmentTypes,
+  ['.png', 'image/png'],
+  ['.jpg', 'image/jpeg'],
+  ['.jpeg', 'image/jpeg'],
+  ['.webp', 'image/webp']
+]);
+
+function isScholarRole(user) {
+  return user?.role === 'scholar' || user?.role === 'beneficiary';
+}
+
+function classifyAssistanceCategory(supportType = '') {
+  const lower = String(supportType || '').toLowerCase();
+  if (/transport|commute|bus|travel|fare/.test(lower)) return 'transport';
+  if (/accomm|housing|rent|hostel|lodg|dorm|room/.test(lower)) return 'accommodation';
+  if (/stipend|living|allowance|food|meal|upkeep/.test(lower)) return 'stipend';
+  if (/computer|laptop|hardware|device|tech|\bpc\b/.test(lower)) return 'computer';
+  return 'special';
+}
 
 router.use(authenticateToken);
 
@@ -249,12 +270,15 @@ function publicAcademicTemplate(record) {
 
 function publicFriendlyWeek(record) {
   const week = plain(record);
+  const cohort = week.beneficiaryOne?.cohort || week.beneficiaryTwo?.cohort || null;
   return {
     id: week.id,
     beneficiary_one_id: week.beneficiaryOneId,
     beneficiary_two_id: week.beneficiaryTwoId,
     beneficiary_one_name: week.beneficiaryOne?.name || 'Unknown participant',
     beneficiary_two_name: week.beneficiaryTwo?.name || 'Unknown participant',
+    cohort_id: cohort?.id || week.beneficiaryOne?.cohortId || week.beneficiaryTwo?.cohortId || null,
+    cohort_name: cohort?.name || null,
     week_start: week.weekStart,
     status: week.status,
     notes: week.notes,
@@ -276,6 +300,29 @@ function publicMentorship(record) {
     status: mentorship.status,
     notes: mentorship.notes,
     created_at: mentorship.createdAt
+  };
+}
+
+function publicSupportRequest(record) {
+  const reqItem = plain(record);
+  return {
+    id: reqItem.id,
+    beneficiary_id: reqItem.beneficiaryId,
+    beneficiary_name: reqItem.beneficiary?.name || 'Scholar',
+    beneficiary_email: reqItem.beneficiary?.email || '',
+    beneficiary_university: reqItem.beneficiary?.university || 'University of Rwanda',
+    category: reqItem.category || 'General Support',
+    situation: reqItem.situation,
+    problem: reqItem.problem,
+    status: reqItem.status || 'Pending',
+    staff_notes: reqItem.staffNotes || '',
+    attachment: reqItem.attachmentName ? {
+      file_name: reqItem.attachmentName,
+      content_type: reqItem.attachmentContentType,
+      file_size: reqItem.attachmentFileSize
+    } : null,
+    created_at: reqItem.createdAt,
+    updated_at: reqItem.updatedAt
   };
 }
 
@@ -334,6 +381,9 @@ function includeAttachments() {
 
 function attachmentSignatureIsValid(buffer, extension) {
   if (extension === '.pdf') return buffer.subarray(0, 5).toString('ascii') === '%PDF-';
+  if (extension === '.png') return buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]));
+  if (extension === '.jpg' || extension === '.jpeg') return buffer.length >= 3 && buffer[0] === 0xFF && buffer[1] === 0xD8 && buffer[2] === 0xFF;
+  if (extension === '.webp') return buffer.length >= 12 && buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP';
   if (['.doc', '.ppt', '.xls'].includes(extension)) {
     return buffer.subarray(0, 8).equals(Buffer.from('D0CF11E0A1B11AE1', 'hex'));
   }
@@ -415,7 +465,7 @@ function requireStaff(req, res) {
 }
 
 function requireScholar(req, res) {
-  if (req.user.role === 'scholar') return true;
+  if (isScholarRole(req.user)) return true;
   fail(res, 403, 'Only scholars can submit this information.');
   return false;
 }
@@ -423,55 +473,176 @@ function requireScholar(req, res) {
 // Dashboard summary
 router.get('/dashboard', asyncRoute(async (req, res) => {
   const staff = isStaff(req.user);
-  if (!staff && req.user.role !== 'scholar') return fail(res, 403, 'Access denied.');
+  if (!staff && !isScholarRole(req.user)) return fail(res, 403, 'Access denied.');
   const userFilter = staff ? {} : { beneficiaryId: req.user.id };
-  const weekFilter = staff ? {} : {
-    [Op.or]: [{ beneficiaryOneId: req.user.id }, { beneficiaryTwoId: req.user.id }],
-    status: 'Confirmed'
-  };
-  const [reports, academics, friendlyWeeks, mentorships, assistance] = await Promise.all([
-    ProgramReport.count({ where: userFilter }),
+  const weekFilter = staff
+    ? { status: { [Op.ne]: 'Cancelled' } }
+    : {
+        [Op.or]: [{ beneficiaryOneId: req.user.id }, { beneficiaryTwoId: req.user.id }],
+        status: { [Op.in]: ['Pending', 'Confirmed'] }
+      };
+
+  const [
+    academics,
+    friendlyWeeks,
+    mentorships,
+    assistanceRows,
+    supportRequestsCount,
+    pendingSupportRequestsCount,
+    scholarAcademicRows,
+    latestFriendlyWeeks,
+    recentResults,
+    recentSupportRequests
+  ] = await Promise.all([
     ProgramAcademicResult.count({ where: userFilter }),
     ProgramFriendlyWeek.count({ where: weekFilter }),
     ProgramMentorship.count({ where: userFilter }),
-    ProgramAssistance.count({ where: userFilter })
+    ProgramAssistance.findAll({
+      where: userFilter,
+      include: [{ model: User, as: 'beneficiary', attributes: ['id', 'name', 'university'] }],
+      order: [['supportDate', 'DESC'], ['createdAt', 'DESC']]
+    }),
+    ProgramSupportRequest.count({ where: userFilter }),
+    ProgramSupportRequest.count({ where: { ...userFilter, status: 'Pending' } }),
+    staff
+      ? ProgramAcademicResult.findAll({ attributes: ['averageScore', 'score', 'maxScore', 'status'] })
+      : ProgramAcademicResult.findAll({
+          where: { beneficiaryId: req.user.id },
+          attributes: ['averageScore', 'score', 'maxScore', 'status', 'term', 'academicYear', 'verdict', 'overallAggregate', 'totalCredits', 'createdAt'],
+          order: [['createdAt', 'DESC']]
+        }),
+    ProgramFriendlyWeek.findAll({
+      where: weekFilter,
+      include: [
+        { model: User, as: 'beneficiaryOne', attributes: ['id', 'name', 'cohortId'], include: [{ model: Cohort, as: 'cohort', attributes: ['id', 'name'], required: false }] },
+        { model: User, as: 'beneficiaryTwo', attributes: ['id', 'name', 'cohortId'], include: [{ model: Cohort, as: 'cohort', attributes: ['id', 'name'], required: false }] }
+      ],
+      order: [['weekStart', 'DESC'], ['createdAt', 'DESC']],
+      limit: 5
+    }),
+    ProgramAcademicResult.findAll({
+      where: userFilter,
+      include: [{ model: User, as: 'beneficiary', attributes: ['id', 'name'] }],
+      order: [['createdAt', 'DESC']],
+      limit: 5
+    }),
+    ProgramSupportRequest.findAll({
+      where: userFilter,
+      include: [{ model: User, as: 'beneficiary', attributes: ['id', 'name'] }],
+      order: [['createdAt', 'DESC']],
+      limit: 5
+    })
   ]);
-  const reviewedResults = staff ? [] : await ProgramAcademicResult.findAll({
-    where: { beneficiaryId: req.user.id, status: 'Reviewed' },
-    attributes: ['score', 'maxScore']
+
+  const financial = {
+    transport: 0,
+    accommodation: 0,
+    stipend: 0,
+    computer: 0,
+    special: 0,
+    total_excl_computer: 0,
+    total_all: 0,
+    record_count: assistanceRows.length,
+    latest: assistanceRows[0] ? publicAssistance(assistanceRows[0]) : null
+  };
+  assistanceRows.forEach((row) => {
+    const amount = Number(row.amount) || 0;
+    const cat = classifyAssistanceCategory(row.supportType);
+    financial[cat] += amount;
+    financial.total_all += amount;
+    if (cat !== 'computer') financial.total_excl_computer += amount;
   });
-  const average = reviewedResults.length
-    ? Number((reviewedResults.reduce((sum, item) => sum + item.score / item.maxScore, 0) /
-      reviewedResults.length * 100).toFixed(1))
+
+  const scorePercentages = scholarAcademicRows
+    .map((item) => {
+      if (item.averageScore != null && Number.isFinite(Number(item.averageScore))) return Number(item.averageScore);
+      const max = Number(item.maxScore) > 0 ? Number(item.maxScore) : 100;
+      return item.score != null ? (Number(item.score) / max) * 100 : null;
+    })
+    .filter((v) => v != null && Number.isFinite(v));
+
+  const overallAverage = scorePercentages.length
+    ? Number((scorePercentages.reduce((s, v) => s + v, 0) / scorePercentages.length).toFixed(1))
     : null;
+
   const activities = [];
-  const [recentReports, recentResults, recentMentorships] = await Promise.all([
-    ProgramReport.findAll({ where: userFilter, order: [['createdAt', 'DESC']], limit: 4 }),
-    ProgramAcademicResult.findAll({ where: userFilter, order: [['createdAt', 'DESC']], limit: 4 }),
-    ProgramMentorship.findAll({ where: userFilter, order: [['createdAt', 'DESC']], limit: 4 })
-  ]);
-  recentReports.forEach((item) => activities.push({
-    detail: 'Reports', title: item.title, status: item.status,
-    created_at: item.createdAt, type: 'orange'
-  }));
   recentResults.forEach((item) => activities.push({
-    detail: 'Academic Results', title: item.subject, status: item.status,
-    created_at: item.createdAt, type: 'purple'
+    detail: 'Academic Results',
+    title: `${staff && item.beneficiary?.name ? `${item.beneficiary.name} · ` : ''}${item.term || item.subject} (${item.academicYear || ''})`.trim(),
+    status: item.status,
+    created_at: item.createdAt,
+    type: 'purple'
   }));
-  recentMentorships.forEach((item) => activities.push({
-    detail: 'Mentorship', title: item.mentorName, status: item.status,
-    created_at: item.createdAt, type: 'blue'
+  latestFriendlyWeeks.slice(0, 4).forEach((item) => {
+    const fw = publicFriendlyWeek(item);
+    activities.push({
+      detail: 'Friendly Weeks',
+      title: `${fw.beneficiary_one_name} & ${fw.beneficiary_two_name} (Week of ${fw.week_start})`,
+      status: fw.status,
+      created_at: fw.created_at,
+      type: 'blue'
+    });
+  });
+  assistanceRows.slice(0, 4).forEach((item) => activities.push({
+    detail: 'Support & Assistance',
+    title: `${staff && item.beneficiary?.name ? `${item.beneficiary.name} · ` : ''}${item.supportType} (${Number(item.amount || 0).toLocaleString()} ${item.currency || 'RWF'})`,
+    status: item.status || 'Disbursed',
+    created_at: item.createdAt,
+    type: 'green'
+  }));
+  recentSupportRequests.forEach((item) => activities.push({
+    detail: 'Support Request',
+    title: `${staff && item.beneficiary?.name ? `${item.beneficiary.name} · ` : ''}${item.category}`,
+    status: item.status,
+    created_at: item.createdAt,
+    type: 'orange'
   }));
   activities.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+
+  const latestAcademic = !staff && scholarAcademicRows[0]
+    ? {
+        term: scholarAcademicRows[0].term,
+        academic_year: scholarAcademicRows[0].academicYear,
+        average_score: scholarAcademicRows[0].averageScore ?? scholarAcademicRows[0].score,
+        overall_aggregate: scholarAcademicRows[0].overallAggregate,
+        verdict: scholarAcademicRows[0].verdict,
+        total_credits: scholarAcademicRows[0].totalCredits,
+        status: scholarAcademicRows[0].status
+      }
+    : null;
+
+  const latestPairing = latestFriendlyWeeks[0] ? publicFriendlyWeek(latestFriendlyWeeks[0]) : null;
+
   res.json({
     stats: staff
-      ? { beneficiaries_count: await User.count({ where: { role: 'scholar' } }),
-          friendly_weeks_count: friendlyWeeks, academic_results_count: academics,
-          financial_assistance_count: assistance }
-      : { academic_results_count: academics, friendly_weeks_count: friendlyWeeks,
-          reviewed_average: average, financial_assistance_count: assistance },
-    counts: { reports, academic_results: academics, friendly_weeks: friendlyWeeks,
-      mentorships, assistance },
+      ? {
+          beneficiaries_count: await User.count({ where: { role: 'scholar' } }),
+          cohorts_count: await Cohort.count(),
+          friendly_weeks_count: friendlyWeeks,
+          academic_results_count: academics,
+          average_academic_score: overallAverage,
+          financial_assistance_count: assistanceRows.length,
+          support_requests_count: supportRequestsCount,
+          pending_support_requests_count: pendingSupportRequestsCount
+        }
+      : {
+          academic_results_count: academics,
+          friendly_weeks_count: friendlyWeeks,
+          reviewed_average: overallAverage,
+          financial_assistance_count: assistanceRows.length,
+          support_requests_count: supportRequestsCount,
+          pending_support_requests_count: pendingSupportRequestsCount
+        },
+    financial,
+    latest_academic: latestAcademic,
+    latest_friendly_week: latestPairing,
+    counts: {
+      academic_results: academics,
+      friendly_weeks: friendlyWeeks,
+      mentorships,
+      assistance: assistanceRows.length,
+      support_requests: supportRequestsCount
+    },
     activities: activities.slice(0, 8)
   });
 }));
@@ -894,14 +1065,14 @@ router.patch('/academic-results/:resultId/modules/:moduleId', asyncRoute(async (
     ? (body.credits === '' || body.credits == null ? 0 : Number(body.credits))
     : mod.credits;
   const nextMarks = body.marks !== undefined ? Number(body.marks) : mod.marks;
-  const nextMaxMarks = body.max_marks !== undefined ? Number(body.max_marks) : mod.maxMarks;
+  const nextMaxMarks = 100;
 
   if (!nextModuleCode || nextModuleCode.length > 60 || nextModuleName.length > 160) {
     return fail(res, 422, 'Enter a valid module code and name.');
   }
   if (!Number.isFinite(nextCredits) || nextCredits < 0 || !Number.isFinite(nextMarks) || nextMarks < 0 ||
-      !Number.isFinite(nextMaxMarks) || nextMaxMarks <= 0 || nextMarks > nextMaxMarks) {
-    return fail(res, 422, 'Enter valid non-negative credits and marks.');
+      nextMarks > nextMaxMarks) {
+    return fail(res, 422, 'Enter valid non-negative credits and marks (0–100).');
   }
 
   const pct = roundTwo((nextMarks / nextMaxMarks) * 100);
@@ -947,32 +1118,7 @@ router.patch('/academic-results/:resultId/modules/:moduleId', asyncRoute(async (
 }));
 
 router.delete('/academic-results/:resultId', asyncRoute(async (req, res) => {
-  if (!requireScholar(req, res)) return;
-
-  const result = await ProgramAcademicResult.findByPk(req.params.resultId, {
-    include: [includeAttachments()]
-  });
-  if (!result || result.beneficiaryId !== req.user.id) {
-    return fail(res, 404, 'Academic result not found.');
-  }
-  if (result.status !== 'Pending') {
-    return fail(res, 403, 'Only pending academic results can be deleted by a scholar.');
-  }
-
-  const attachments = result.attachments || [];
-  await sequelize.transaction(async (transaction) => {
-    await ProgramAcademicModule.destroy({ where: { academicResultId: result.id }, transaction });
-    await ProgramAttachment.destroy({ where: { academicResultId: result.id }, transaction });
-    await result.destroy({ transaction });
-  });
-
-  await Promise.all(
-    attachments.map((file) =>
-      fs.unlink(path.join(attachmentDirectory, path.basename(file.storageKey))).catch(() => null)
-    )
-  );
-
-  res.json({ success: true, message: 'Academic result deleted.' });
+  return fail(res, 403, 'Academic results cannot be deleted once submitted.');
 }));
 
 // Academic module templates
@@ -1107,20 +1253,183 @@ router.get('/attachments/:attachmentId/download', asyncRoute(async (req, res) =>
   });
 }));
 
-// Friendly Weeks pairings
+// Friendly Weeks pairings & Cohort Round-Robin Algorithm
+function friendlyPairKey(idA, idB) {
+  return idA < idB ? `${idA}:${idB}` : `${idB}:${idA}`;
+}
+
+function friendlyWeekInclude() {
+  return [
+    {
+      model: User,
+      as: 'beneficiaryOne',
+      attributes: ['id', 'name', 'cohortId'],
+      include: [{ model: Cohort, as: 'cohort', attributes: ['id', 'name'], required: false }]
+    },
+    {
+      model: User,
+      as: 'beneficiaryTwo',
+      attributes: ['id', 'name', 'cohortId'],
+      include: [{ model: Cohort, as: 'cohort', attributes: ['id', 'name'], required: false }]
+    }
+  ];
+}
+
+// Circle Method (Berger round-robin): produces M-1 disjoint matchings covering every unordered pair exactly once.
+function buildCircleMethodRounds(members) {
+  const sorted = [...members].sort((a, b) => a.id.localeCompare(b.id));
+  const slots = sorted.length % 2 === 0 ? [...sorted] : [...sorted, null];
+  const m = slots.length;
+  const totalRounds = m - 1;
+  const rounds = [];
+
+  for (let roundIdx = 0; roundIdx < totalRounds; roundIdx += 1) {
+    const pairs = [];
+    let byeScholar = null;
+    for (let i = 0; i < m / 2; i += 1) {
+      const a = slots[i];
+      const b = slots[m - 1 - i];
+      if (!a || !b) {
+        byeScholar = a || b;
+      } else {
+        pairs.push([a, b]);
+      }
+    }
+    rounds.push({ pairs, byeScholar });
+    // Fix slots[0], rotate slots[1..m-1] clockwise
+    const last = slots.pop();
+    slots.splice(1, 0, last);
+  }
+  return rounds;
+}
+
+// Maximum-cardinality matching strictly over eligible (minCount) edges when manual pairings broke canonical order.
+function findMaxEligibleMatching(members, eligibleKeys) {
+  const n = members.length;
+  if (n < 2) return { pairs: [], byeScholar: members[0] || null };
+
+  // Build adjacency list of eligible edges
+  const adj = new Map(members.map((m) => [m.id, []]));
+  for (let i = 0; i < n; i += 1) {
+    for (let j = i + 1; j < n; j += 1) {
+      if (eligibleKeys.has(friendlyPairKey(members[i].id, members[j].id))) {
+        adj.get(members[i].id).push(members[j]);
+        adj.get(members[j].id).push(members[i]);
+      }
+    }
+  }
+
+  // Exact backtracking for small/medium cohorts (<= 22), minimum-degree greedy for larger cohorts
+  if (n <= 22) {
+    const targetPairs = Math.floor(n / 2);
+    let best = [];
+    const used = new Set();
+    const ordered = [...members].sort((a, b) => adj.get(a.id).length - adj.get(b.id).length);
+
+    const search = (idx, current) => {
+      if (current.length > best.length) {
+        best = [...current];
+      }
+      if (best.length === targetPairs) return;
+
+      // Upper bound pruning
+      let remaining = 0;
+      for (let k = idx; k < n; k += 1) {
+        if (!used.has(ordered[k].id)) remaining += 1;
+      }
+      if (current.length + Math.floor(remaining / 2) <= best.length) return;
+
+      while (idx < n && used.has(ordered[idx].id)) idx += 1;
+      if (idx >= n) return;
+
+      const u = ordered[idx];
+      used.add(u.id);
+      const neighbors = adj.get(u.id).filter((v) => !used.has(v.id));
+      neighbors.sort((a, b) => adj.get(a.id).length - adj.get(b.id).length);
+
+      for (const v of neighbors) {
+        used.add(v.id);
+        current.push([u, v]);
+        search(idx + 1, current);
+        current.pop();
+        used.delete(v.id);
+        if (best.length === targetPairs) {
+          used.delete(u.id);
+          return;
+        }
+      }
+      used.delete(u.id);
+      // Also allow leaving u unmatched (e.g. odd cohort or constrained graph)
+      search(idx + 1, current);
+    };
+
+    search(0, []);
+    const matchedIds = new Set(best.flatMap(([a, b]) => [a.id, b.id]));
+    const unmatched = members.filter((m) => !matchedIds.has(m.id));
+    return { pairs: best, byeScholar: unmatched[0] || null };
+  }
+
+  // Minimum-degree greedy matching for larger cohorts
+  const used = new Set();
+  const pairs = [];
+  const sorted = [...members].sort((a, b) => adj.get(a.id).length - adj.get(b.id).length);
+  for (const u of sorted) {
+    if (used.has(u.id)) continue;
+    const candidates = adj.get(u.id)
+      .filter((v) => !used.has(v.id))
+      .sort((a, b) => adj.get(a.id).length - adj.get(b.id).length);
+    if (candidates.length > 0) {
+      const v = candidates[0];
+      used.add(u.id);
+      used.add(v.id);
+      pairs.push([u, v]);
+    }
+  }
+  const unmatched = members.filter((m) => !used.has(m.id));
+  return { pairs, byeScholar: unmatched[0] || null };
+}
+
+function computeCohortCycleStats(members, historyCounts) {
+  const n = members.length;
+  const totalPossiblePairs = (n * (n - 1)) / 2;
+  if (totalPossiblePairs === 0) {
+    return { minCount: 0, cycle: 1, completedInCycle: 0, totalPossiblePairs: 0, eligibleKeys: new Set() };
+  }
+  let minCount = Infinity;
+  const allKeys = [];
+  for (let i = 0; i < n; i += 1) {
+    for (let j = i + 1; j < n; j += 1) {
+      const key = friendlyPairKey(members[i].id, members[j].id);
+      const count = historyCounts.get(key) || 0;
+      allKeys.push([key, count]);
+      if (count < minCount) minCount = count;
+    }
+  }
+  const eligibleKeys = new Set();
+  let completedInCycle = 0;
+  allKeys.forEach(([key, count]) => {
+    if (count === minCount) eligibleKeys.add(key);
+    else completedInCycle += 1;
+  });
+  return {
+    minCount,
+    cycle: minCount + 1,
+    completedInCycle,
+    totalPossiblePairs,
+    eligibleKeys
+  };
+}
+
 router.get('/friendly-weeks', asyncRoute(async (req, res) => {
-  if (!isStaff(req.user) && req.user.role !== 'scholar') return fail(res, 403, 'Access denied.');
+  if (!isStaff(req.user) && !isScholarRole(req.user)) return fail(res, 403, 'Access denied.');
   const where = isStaff(req.user) ? {} : {
     [Op.or]: [{ beneficiaryOneId: req.user.id }, { beneficiaryTwoId: req.user.id }],
-    status: 'Confirmed'
+    status: { [Op.in]: ['Pending', 'Confirmed'] }
   };
   const weeks = await ProgramFriendlyWeek.findAll({
     where,
-    include: [
-      { model: User, as: 'beneficiaryOne', attributes: ['id', 'name'] },
-      { model: User, as: 'beneficiaryTwo', attributes: ['id', 'name'] }
-    ],
-    order: [['weekStart', 'DESC']]
+    include: friendlyWeekInclude(),
+    order: [['weekStart', 'DESC'], ['createdAt', 'DESC']]
   });
   res.json(weeks.map(publicFriendlyWeek));
 }));
@@ -1134,6 +1443,34 @@ router.post('/friendly-weeks', asyncRoute(async (req, res) => {
   }
   const [one, two] = await Promise.all([findScholar(oneId), findScholar(twoId)]);
   if (!one || !two) return fail(res, 404, 'Scholar account not found.');
+
+  // Enforce same-cohort pairing & full-cycle non-repetition rule
+  if (one.cohortId !== two.cohortId) {
+    return fail(res, 422, 'Friendly Week partners must belong to the same cohort.');
+  }
+  const cohortScholars = await User.findAll({
+    where: { role: 'scholar', cohortId: one.cohortId },
+    attributes: ['id']
+  });
+  const history = await ProgramFriendlyWeek.findAll({
+    where: { status: { [Op.ne]: 'Cancelled' } },
+    attributes: ['beneficiaryOneId', 'beneficiaryTwoId']
+  });
+  const historyCounts = new Map();
+  history.forEach(({ beneficiaryOneId, beneficiaryTwoId }) => {
+    const key = friendlyPairKey(beneficiaryOneId, beneficiaryTwoId);
+    historyCounts.set(key, (historyCounts.get(key) || 0) + 1);
+  });
+  const cycleStats = computeCohortCycleStats(cohortScholars, historyCounts);
+  const chosenKey = friendlyPairKey(oneId, twoId);
+  if (!cycleStats.eligibleKeys.has(chosenKey)) {
+    return fail(
+      res,
+      422,
+      `${one.name} and ${two.name} have already paired in Cycle ${cycleStats.cycle}. All remaining cohort pairs (${cycleStats.eligibleKeys.size} left) must pair before this pair can repeat.`
+    );
+  }
+
   const week = await ProgramFriendlyWeek.create({
     beneficiaryOneId: oneId, beneficiaryTwoId: twoId, weekStart,
     notes: notes?.trim() || null, status
@@ -1142,10 +1479,7 @@ router.post('/friendly-weeks', asyncRoute(async (req, res) => {
     notifyUser(oneId, 'Friendly Week pairing', `${two.name} is your peer partner for the week of ${weekStart}.`, 'friendly-weeks', 'program'),
     notifyUser(twoId, 'Friendly Week pairing', `${one.name} is your peer partner for the week of ${weekStart}.`, 'friendly-weeks', 'program')
   ]);
-  await week.reload({ include: [
-    { model: User, as: 'beneficiaryOne', attributes: ['id', 'name'] },
-    { model: User, as: 'beneficiaryTwo', attributes: ['id', 'name'] }
-  ] });
+  await week.reload({ include: friendlyWeekInclude() });
   res.status(201).json(publicFriendlyWeek(week));
 }));
 
@@ -1158,10 +1492,7 @@ router.patch('/friendly-weeks/:pairingId', asyncRoute(async (req, res) => {
   const week = await ProgramFriendlyWeek.findByPk(req.params.pairingId);
   if (!week) return fail(res, 404, 'Friendly Week pairing not found.');
   await week.update({ status });
-  await week.reload({ include: [
-    { model: User, as: 'beneficiaryOne', attributes: ['id', 'name'] },
-    { model: User, as: 'beneficiaryTwo', attributes: ['id', 'name'] }
-  ] });
+  await week.reload({ include: friendlyWeekInclude() });
   res.json(publicFriendlyWeek(week));
 }));
 
@@ -1176,47 +1507,123 @@ router.post('/friendly-weeks/ai-generate', asyncRoute(async (req, res) => {
   const start = weekStart || new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
   const where = { role: 'scholar' };
   if (cohortId !== undefined && cohortId !== null && cohortId !== '') where.cohortId = Number(cohortId);
-  const scholars = await User.findAll({ where, attributes: ['id', 'name', 'cohortId'], order: [['name', 'ASC']] });
-  if (scholars.length < 2) return fail(res, 400, 'At least two scholars are required to generate pairings.');
-  const history = await ProgramFriendlyWeek.findAll({ attributes: ['beneficiaryOneId', 'beneficiaryTwoId', 'weekStart'] });
-  const counts = new Map();
-  history.forEach(({ beneficiaryOneId, beneficiaryTwoId }) => {
-    const key = [beneficiaryOneId, beneficiaryTwoId].sort().join(':');
-    counts.set(key, (counts.get(key) || 0) + 1);
+
+  const scholars = await User.findAll({
+    where,
+    attributes: ['id', 'name', 'cohortId'],
+    include: [{ model: Cohort, as: 'cohort', attributes: ['id', 'name'], required: false }],
+    order: [['id', 'ASC']]
   });
-  const pool = [...scholars].sort(() => Math.random() - 0.5);
+  if (scholars.length < 2) return fail(res, 400, 'At least two scholars are required to generate pairings.');
+
+  // Group scholars by their respective cohort so every pairing is strictly within its own cohort
+  const cohortGroups = new Map();
+  scholars.forEach((scholar) => {
+    const groupKey = scholar.cohortId == null ? 'unassigned' : String(scholar.cohortId);
+    if (!cohortGroups.has(groupKey)) {
+      cohortGroups.set(groupKey, {
+        cohortId: scholar.cohortId ?? null,
+        cohortName: scholar.cohort?.name || 'Unassigned Cohort',
+        members: []
+      });
+    }
+    cohortGroups.get(groupKey).members.push(scholar);
+  });
+
+  const history = await ProgramFriendlyWeek.findAll({
+    where: { status: { [Op.ne]: 'Cancelled' } },
+    attributes: ['beneficiaryOneId', 'beneficiaryTwoId', 'weekStart']
+  });
+  const historyCounts = new Map();
+  history.forEach(({ beneficiaryOneId, beneficiaryTwoId }) => {
+    const key = friendlyPairKey(beneficiaryOneId, beneficiaryTwoId);
+    historyCounts.set(key, (historyCounts.get(key) || 0) + 1);
+  });
+
   const pairings = [];
-  while (pool.length > 1) {
-    const first = pool.shift();
-    let bestIndex = 0;
-    let bestCount = Infinity;
-    pool.forEach((candidate, index) => {
-      const key = [first.id, candidate.id].sort().join(':');
-      const count = counts.get(key) || 0;
-      if (count < bestCount) { bestCount = count; bestIndex = index; }
+  const cohortSummaries = [];
+  const focusLabel = {
+    academic: 'peer study and revision',
+    leadership: 'leadership reflection',
+    sisterhood: 'wellbeing and sisterhood',
+    accountability: 'goal setting and accountability'
+  }[focus] || 'supportive weekly';
+
+  for (const group of cohortGroups.values()) {
+    if (group.members.length < 2) continue;
+
+    const cycleStats = computeCohortCycleStats(group.members, historyCounts);
+    const circleRounds = buildCircleMethodRounds(group.members);
+
+    // Prefer the first canonical Circle Method round whose every pair has count === minCount
+    // (guarantees 100% of all cohort pairs occur once before ANY pair can repeat).
+    let chosen = circleRounds.find(
+      (round) => round.pairs.length > 0 && round.pairs.every(([a, b]) => cycleStats.eligibleKeys.has(friendlyPairKey(a.id, b.id)))
+    );
+
+    if (!chosen) {
+      chosen = findMaxEligibleMatching(group.members, cycleStats.eligibleKeys);
+    }
+
+    chosen.pairs.forEach(([first, second]) => {
+      pairings.push({
+        beneficiary_one_id: first.id,
+        beneficiary_two_id: second.id,
+        beneficiary_one_name: first.name,
+        beneficiary_two_name: second.name,
+        cohort_id: group.cohortId,
+        cohort_name: group.cohortName,
+        cycle: cycleStats.cycle,
+        week_start: start,
+        status: 'Confirmed',
+        notes: `[${group.cohortName} · Cycle ${cycleStats.cycle}] ${first.name} and ${second.name} will connect for a ${focusLabel} check-in.`
+      });
     });
-    const [second] = pool.splice(bestIndex, 1);
-    pairings.push({
-      beneficiary_one_id: first.id, beneficiary_two_id: second.id,
-      beneficiary_one_name: first.name, beneficiary_two_name: second.name,
-      week_start: start, status: 'Pending',
-      notes: `${first.name} and ${second.name} will connect for a ${focus === 'academic' ? 'peer study and revision' : 'supportive weekly'} check-in.`
+
+    cohortSummaries.push({
+      cohort_id: group.cohortId,
+      cohort_name: group.cohortName,
+      member_count: group.members.length,
+      cycle: cycleStats.cycle,
+      pairs_generated: chosen.pairs.length,
+      completed_pairs_after: cycleStats.completedInCycle + chosen.pairs.length,
+      total_possible_pairs: cycleStats.totalPossiblePairs,
+      bye_scholar: chosen.byeScholar ? chosen.byeScholar.name : null
     });
   }
-  if (!autoSave) return res.json({ week_start: start, pairings, saved: false });
+
+  if (!pairings.length) {
+    return fail(res, 400, 'No cohorts with at least two scholars were available to generate pairings.');
+  }
+
+  if (!autoSave) {
+    return res.json({ week_start: start, pairings, cohorts: cohortSummaries, saved: false });
+  }
+
   const records = await sequelize.transaction(async (transaction) => Promise.all(pairings.map((pair) =>
     ProgramFriendlyWeek.create({
-      beneficiaryOneId: pair.beneficiary_one_id, beneficiaryTwoId: pair.beneficiary_two_id,
-      weekStart: pair.week_start, status: pair.status, notes: pair.notes
+      beneficiaryOneId: pair.beneficiary_one_id,
+      beneficiaryTwoId: pair.beneficiary_two_id,
+      weekStart: pair.week_start,
+      status: pair.status,
+      notes: pair.notes
     }, { transaction })
   )));
+
   await Promise.all(pairings.flatMap((pair) => [
     notifyUser(pair.beneficiary_one_id, 'Friendly Week pairing',
       `${pair.beneficiary_two_name} is your peer partner for the week of ${start}.`, 'friendly-weeks', 'program'),
     notifyUser(pair.beneficiary_two_id, 'Friendly Week pairing',
       `${pair.beneficiary_one_name} is your peer partner for the week of ${start}.`, 'friendly-weeks', 'program')
   ]));
-  res.status(201).json({ week_start: start, pairings, saved: true, saved_count: records.length });
+
+  res.status(201).json({
+    week_start: start,
+    pairings,
+    cohorts: cohortSummaries,
+    saved: true,
+    saved_count: records.length
+  });
 }));
 
 router.post('/friendly-weeks/bulk-create', asyncRoute(async (req, res) => {
@@ -1270,22 +1677,26 @@ router.get('/friendly-weeks/ai-suggest-partner/:beneficiaryId', asyncRoute(async
   if (!requireStaff(req, res)) return;
   const person = await findScholar(req.params.beneficiaryId);
   if (!person) return fail(res, 404, 'Scholar account not found.');
-  const recent = await ProgramFriendlyWeek.findAll({
-    where: { [Op.or]: [
-      { beneficiaryOneId: person.id }, { beneficiaryTwoId: person.id }
-    ] },
-    order: [['weekStart', 'DESC']]
-  });
-  const excluded = new Set([person.id]);
-  recent.forEach((pair) => {
-    excluded.add(pair.beneficiaryOneId === person.id ? pair.beneficiaryTwoId : pair.beneficiaryOneId);
-  });
-  const candidate = await User.findOne({
-    where: { role: 'scholar', cohortId: person.cohortId, id: { [Op.notIn]: [...excluded] } },
+  const cohortPeers = await User.findAll({
+    where: { role: 'scholar', cohortId: person.cohortId },
+    attributes: ['id', 'name'],
     order: [['name', 'ASC']]
   });
-  if (!candidate) return fail(res, 404, 'No new peer partner is available in this cohort.');
-  res.json({ beneficiary_id: candidate.id, beneficiary_name: candidate.name });
+  const history = await ProgramFriendlyWeek.findAll({
+    where: { status: { [Op.ne]: 'Cancelled' } },
+    attributes: ['beneficiaryOneId', 'beneficiaryTwoId']
+  });
+  const historyCounts = new Map();
+  history.forEach(({ beneficiaryOneId, beneficiaryTwoId }) => {
+    const key = friendlyPairKey(beneficiaryOneId, beneficiaryTwoId);
+    historyCounts.set(key, (historyCounts.get(key) || 0) + 1);
+  });
+  const cycleStats = computeCohortCycleStats(cohortPeers, historyCounts);
+  const candidate = cohortPeers.find(
+    (peer) => peer.id !== person.id && cycleStats.eligibleKeys.has(friendlyPairKey(person.id, peer.id))
+  );
+  if (!candidate) return fail(res, 404, 'No eligible peer partner is available in this cohort cycle.');
+  res.json({ beneficiary_id: candidate.id, beneficiary_name: candidate.name, cycle: cycleStats.cycle });
 }));
 
 // Mentorship
@@ -1545,6 +1956,133 @@ router.delete('/financial-assistance/:id', asyncRoute(async (req, res) => {
   if (!record) return fail(res, 404, 'Disbursement record not found.');
   await record.destroy();
   res.json({ success: true, message: 'Disbursement record deleted successfully.' });
+}));
+
+// Scholar Support Requests ("Ask Support" modal with optional attachment)
+router.get('/support-requests', asyncRoute(async (req, res) => {
+  const scholar = isScholarRole(req.user);
+  const staff = isStaff(req.user);
+  if (!scholar && !staff) return fail(res, 403, 'Access denied.');
+
+  const where = scholar ? { beneficiaryId: req.user.id } : {};
+  const items = await ProgramSupportRequest.findAll({
+    where,
+    include: [{ model: User, as: 'beneficiary', attributes: ['id', 'name', 'email', 'university'] }],
+    order: [['createdAt', 'DESC']]
+  });
+  res.json(items.map(publicSupportRequest));
+}));
+
+router.post('/support-requests', upload.single('attachment'), asyncRoute(async (req, res) => {
+  if (!requireScholar(req, res)) return;
+  const {
+    category = 'General Support',
+    situation = '',
+    problem = ''
+  } = req.body || {};
+
+  if (!validText(category, 2, 100) || !validText(situation, 5, 5000) || !validText(problem, 5, 5000)) {
+    return fail(res, 422, 'Please explain both your situation and your problem clearly (at least 5 characters each).');
+  }
+
+  let attachmentMeta = {};
+  let writtenFilePath = null;
+  if (req.file) {
+    const file = req.file;
+    const fileName = path.basename(file.originalname || '').replace(/[^A-Za-z0-9._ -]/g, '_').slice(0, 255);
+    const extension = path.extname(fileName).toLowerCase();
+    const contentType = supportAttachmentTypes.get(extension);
+    if (!fileName || !contentType) {
+      return fail(res, 415, 'Attachment must be a PDF, Office document, or image (PNG, JPG, WEBP).');
+    }
+    if (!file.size || !attachmentSignatureIsValid(file.buffer, extension)) {
+      return fail(res, 400, 'The uploaded file contents do not match its file type.');
+    }
+    await fs.mkdir(attachmentDirectory, { recursive: true });
+    const storageKey = `${randomUUID().replaceAll('-', '')}${extension}`;
+    writtenFilePath = path.join(attachmentDirectory, storageKey);
+    await fs.writeFile(writtenFilePath, file.buffer, { flag: 'wx' });
+    attachmentMeta = {
+      attachmentName: fileName,
+      attachmentStorageKey: storageKey,
+      attachmentContentType: contentType,
+      attachmentFileSize: file.size
+    };
+  }
+
+  try {
+    const created = await ProgramSupportRequest.create({
+      beneficiaryId: req.user.id,
+      category: category.trim(),
+      situation: situation.trim(),
+      problem: problem.trim(),
+      status: 'Pending',
+      ...attachmentMeta
+    });
+
+    const fullRecord = await ProgramSupportRequest.findByPk(created.id, {
+      include: [{ model: User, as: 'beneficiary', attributes: ['id', 'name', 'email', 'university'] }]
+    });
+
+    await notifyStaff(
+      'New Scholar Support Request',
+      `${fullRecord.beneficiary?.name || 'A scholar'} requested support (${fullRecord.category}).`,
+      'assistance',
+      'support'
+    );
+
+    res.status(201).json(publicSupportRequest(fullRecord));
+  } catch (err) {
+    if (writtenFilePath) {
+      await fs.unlink(writtenFilePath).catch(() => null);
+    }
+    throw err;
+  }
+}));
+
+router.get('/support-requests/:requestId/attachment', asyncRoute(async (req, res) => {
+  const item = await ProgramSupportRequest.findByPk(req.params.requestId);
+  if (!item || !item.attachmentStorageKey) return fail(res, 404, 'Attachment not found.');
+  if (!isStaff(req.user) && item.beneficiaryId !== req.user.id) {
+    return fail(res, 404, 'Attachment not found.');
+  }
+  const location = path.join(attachmentDirectory, path.basename(item.attachmentStorageKey));
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.download(location, item.attachmentName || 'support-attachment', (error) => {
+    if (error && !res.headersSent) {
+      res.status(error.code === 'ENOENT' ? 404 : 500).json({ detail: 'Attachment could not be downloaded.' });
+    }
+  });
+}));
+
+router.patch('/support-requests/:requestId', asyncRoute(async (req, res) => {
+  if (!requireStaff(req, res)) return;
+  const { status, staff_notes: staffNotes } = req.body || {};
+  if (status !== undefined && !['Pending', 'In Review', 'Resolved', 'Declined'].includes(status)) {
+    return fail(res, 422, 'Enter a valid support request status.');
+  }
+  if (!optionalText(staffNotes, 5000)) {
+    return fail(res, 422, 'Staff notes are too long.');
+  }
+  const item = await ProgramSupportRequest.findByPk(req.params.requestId);
+  if (!item) return fail(res, 404, 'Support request not found.');
+  const updates = {};
+  if (status !== undefined) updates.status = status;
+  if (staffNotes !== undefined) updates.staffNotes = staffNotes?.trim() || null;
+  await item.update(updates);
+
+  await notifyUser(
+    item.beneficiaryId,
+    'Support Request Updated',
+    `Your support request (${item.category}) status is now ${item.status}.`,
+    'assistance',
+    'support'
+  );
+
+  const reloaded = await ProgramSupportRequest.findByPk(item.id, {
+    include: [{ model: User, as: 'beneficiary', attributes: ['id', 'name', 'email', 'university'] }]
+  });
+  res.json(publicSupportRequest(reloaded));
 }));
 
 // PDF exports

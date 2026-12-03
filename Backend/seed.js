@@ -584,7 +584,7 @@ const seedDatabase = async () => {
     await Announcement.bulkCreate([
       {
         title: 'Welcome to Generation Rise Platform!',
-        content: 'We are thrilled to welcome our new cohort of scholars. Ensure you complete your profile setup and review the learning catalog to begin your leadership journey.',
+        content: 'We are thrilled to welcome our new cohort of scholars. Ensure you complete your profile setup and review your mentorship modules to begin your leadership journey.',
         author: 'Prof. Robert',
         date: '2026-06-01'
       },

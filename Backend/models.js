@@ -671,6 +671,62 @@ export const ProgramAssistance = sequelize.define('ProgramAssistance', {
   }
 }, { ...programTimestamps, tableName: 'program_assistance' });
 
+export const ProgramSupportRequest = sequelize.define('ProgramSupportRequest', {
+  id: {
+    type: DataTypes.UUID,
+    defaultValue: DataTypes.UUIDV4,
+    primaryKey: true
+  },
+  beneficiaryId: {
+    type: DataTypes.UUID,
+    allowNull: false,
+    field: 'beneficiary_id'
+  },
+  category: {
+    type: DataTypes.STRING(100),
+    allowNull: false,
+    defaultValue: 'General Support'
+  },
+  situation: {
+    type: DataTypes.TEXT,
+    allowNull: false
+  },
+  problem: {
+    type: DataTypes.TEXT,
+    allowNull: false
+  },
+  status: {
+    type: DataTypes.STRING(30),
+    allowNull: false,
+    defaultValue: 'Pending'
+  },
+  staffNotes: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+    field: 'staff_notes'
+  },
+  attachmentName: {
+    type: DataTypes.STRING(255),
+    allowNull: true,
+    field: 'attachment_name'
+  },
+  attachmentStorageKey: {
+    type: DataTypes.STRING(80),
+    allowNull: true,
+    field: 'attachment_storage_key'
+  },
+  attachmentContentType: {
+    type: DataTypes.STRING(120),
+    allowNull: true,
+    field: 'attachment_content_type'
+  },
+  attachmentFileSize: {
+    type: DataTypes.INTEGER,
+    allowNull: true,
+    field: 'attachment_file_size'
+  }
+}, { ...programTimestamps, tableName: 'program_support_requests' });
+
 export const ProgramAttachment = sequelize.define('ProgramAttachment', {
   id: {
     type: DataTypes.UUID,
@@ -778,8 +834,11 @@ ProgramMentorship.belongsTo(Cohort, { foreignKey: 'cohortId', as: 'cohort' });
 User.hasMany(ProgramAssistance, { foreignKey: 'beneficiaryId', as: 'programAssistance' });
 ProgramAssistance.belongsTo(User, { foreignKey: 'beneficiaryId', as: 'beneficiary' });
 
+User.hasMany(ProgramSupportRequest, { foreignKey: 'beneficiaryId', as: 'supportRequests' });
+ProgramSupportRequest.belongsTo(User, { foreignKey: 'beneficiaryId', as: 'beneficiary' });
+
 export default {
   User, Lesson, Submission, Message, Attendance, Announcement, Notification, Cohort,
   ProgramReport, ProgramAcademicResult, ProgramAcademicModule, ProgramModuleTemplate,
-  ProgramFriendlyWeek, ProgramMentorship, ProgramAssistance, ProgramAttachment
+  ProgramFriendlyWeek, ProgramMentorship, ProgramAssistance, ProgramSupportRequest, ProgramAttachment
 };
