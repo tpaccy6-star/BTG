@@ -23,11 +23,14 @@ import {
   Announcement,
   Notification,
   Cohort,
-  ProgramAcademicResult
+  ProgramAcademicResult,
+  MentorshipSession
 } from './models.js';
 import seedDatabase from './seed.js';
 import { seedAcademicTemplatesAndSample } from './utils/academicSeed.js';
 import { startMentorshipReminderScheduler } from './utils/mentorshipMailer.js';
+import { attachLiveClassroomSocket } from './sockets/liveClassroom.js';
+import { startLiveSessionScheduler } from './services/liveSessionScheduler.js';
 
 import { authenticateToken } from './middleware/auth.js';
 import authRoutes from './routes/auth.js';
@@ -40,6 +43,7 @@ import notificationRoutes from './routes/notifications.js';
 import adminRoutes from './routes/admin.js';
 import rosterRoutes from './routes/roster.js';
 import programSuiteRoutes from './routes/programSuite.js';
+import liveSessionRoutes from './routes/liveSessions.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'generation_rise_super_secret_key_2026';
 const PORT = process.env.PORT || 5000;
@@ -80,7 +84,11 @@ const communicationStaffRoles = ['admin', 'teacher'];
 const onlineSocketCounts = new Map();
 
 io.use(async (socket, next) => {
-  const token = socket.handshake.auth?.token;
+  const headerAuth = socket.handshake.headers?.authorization;
+  const headerToken = typeof headerAuth === 'string' && headerAuth.startsWith('Bearer ')
+    ? headerAuth.slice(7).trim()
+    : null;
+  const token = socket.handshake.auth?.token || headerToken;
   if (!token) return next(new Error('Authentication required.'));
 
   let verified;
@@ -113,6 +121,10 @@ app.use('/api/notifications', notificationRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/roster', rosterRoutes);
 app.use('/api/program', programSuiteRoutes);
+app.use('/api/live-sessions', liveSessionRoutes);
+
+// Attach Live Classroom Socket.IO signaling & presence handlers
+attachLiveClassroomSocket(io, JWT_SECRET);
 
 // 8. Attendance Checkpoint Route
 app.post('/api/attendance/mark', authenticateToken, async (req, res) => {
@@ -539,6 +551,17 @@ const initApp = async () => {
         }
       }
 
+      if (existingTables.has('mentorship_sessions')) {
+        const msTableName = MentorshipSession.getTableName();
+        const msTable = await qi.describeTable(msTableName);
+        if (!msTable.live_session_id) {
+          await qi.addColumn(msTableName, 'live_session_id', {
+            type: MentorshipSession.rawAttributes.liveSessionId.type,
+            allowNull: true
+          });
+        }
+      }
+
       await sequelize.sync();
       await seedAcademicTemplatesAndSample();
       console.log('Database schemas verified.');
@@ -553,6 +576,7 @@ const initApp = async () => {
     }
 
     startMentorshipReminderScheduler();
+    startLiveSessionScheduler();
 
     server.listen(PORT, () => {
       console.log(`Generation Rise Backend running on http://localhost:${PORT}`);

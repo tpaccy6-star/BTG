@@ -615,13 +615,6 @@ router.get('/dashboard', asyncRoute(async (req, res) => {
     created_at: item.createdAt,
     type: 'orange'
   }));
-  recentSessions.forEach((item) => activities.push({
-    detail: 'Mentorship',
-    title: `${item.programName} (${item.deliveryMode === 'online' ? 'Online' : 'Face-to-Face'})`,
-    status: item.status,
-    created_at: item.createdAt,
-    type: 'blue'
-  }));
   activities.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
 
   const latestAcademic = !staff && scholarAcademicRows[0]

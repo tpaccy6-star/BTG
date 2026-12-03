@@ -222,13 +222,18 @@ export default function ScholarAssistanceSection({
 
   const handleDownloadSupportAttachment = async (item) => {
     try {
-      const response = await request(`/api/program/support-requests/${item.id}/attachment`);
+      const response = await request(`/api/program/support-requests/${item.id}/attachment`, { cache: 'no-store' });
+      if (!response || typeof response.blob !== 'function') {
+        throw new Error('Attachment could not be downloaded. Please try again.');
+      }
       const blobUrl = URL.createObjectURL(await response.blob());
       const anchor = document.createElement('a');
       anchor.href = blobUrl;
       anchor.download = item.attachment?.file_name || 'attachment';
+      document.body.appendChild(anchor);
       anchor.click();
-      URL.revokeObjectURL(blobUrl);
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
     } catch (err) {
       if (onError) onError(err.message || 'Could not download attachment.');
     }

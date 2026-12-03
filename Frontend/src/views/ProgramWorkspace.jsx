@@ -123,6 +123,7 @@ export default function ProgramWorkspace({
   userRole,
   currentUser = null,
   onOpenSidebarLevels = null,
+  onJoinLiveSession = null,
 }) {
   const isTeacher = userRole === 'teacher';
   const availableViews = useMemo(() => {
@@ -314,13 +315,18 @@ export default function ProgramWorkspace({
   const downloadAttachment = async (file) => {
     setError('');
     try {
-      const response = await request(`/api/program/attachments/${file.id}/download`);
+      const response = await request(`/api/program/attachments/${file.id}/download`, { cache: 'no-store' });
+      if (!response || typeof response.blob !== 'function') {
+        throw new Error('Attachment could not be downloaded. Please try again.');
+      }
       const blobUrl = URL.createObjectURL(await response.blob());
       const anchor = document.createElement('a');
       anchor.href = blobUrl;
       anchor.download = file.file_name;
+      document.body.appendChild(anchor);
       anchor.click();
-      URL.revokeObjectURL(blobUrl);
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
     } catch (downloadError) {
       setError(downloadError.message || 'Could not download attachment.');
     }
@@ -329,13 +335,18 @@ export default function ProgramWorkspace({
   const downloadSupportRequestAttachment = async (item) => {
     setError('');
     try {
-      const response = await request(`/api/program/support-requests/${item.id}/attachment`);
+      const response = await request(`/api/program/support-requests/${item.id}/attachment`, { cache: 'no-store' });
+      if (!response || typeof response.blob !== 'function') {
+        throw new Error('Attachment could not be downloaded. Please try again.');
+      }
       const blobUrl = URL.createObjectURL(await response.blob());
       const anchor = document.createElement('a');
       anchor.href = blobUrl;
       anchor.download = item.attachment?.file_name || 'support-attachment';
+      document.body.appendChild(anchor);
       anchor.click();
-      URL.revokeObjectURL(blobUrl);
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
     } catch (downloadError) {
       setError(downloadError.message || 'Could not download attachment.');
     }
@@ -403,11 +414,12 @@ export default function ProgramWorkspace({
       {error && <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">{error}</div>}
       {notice && <div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">{notice}</div>}
 
-      {activeView === 'mentorship' && (isTeacher || isScholar) ? (
+      {activeView === 'mentorship' ? (
         <TeacherMentorshipSection
           userRole={userRole}
           currentUser={currentUser}
           request={request}
+          onJoinLiveSession={onJoinLiveSession}
           onNotice={(msg) => {
             setError('');
             setNotice(msg);
@@ -417,38 +429,6 @@ export default function ProgramWorkspace({
             setError(msg);
           }}
         />
-      ) : activeView === 'mentorship' ? (
-        <div className="rounded-3xl border border-slate-200 bg-white p-8 sm:p-12 text-center shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-50 text-amber-600 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-800">
-            <Construction size={30} />
-          </div>
-          <span className="mt-5 inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-[10px] font-black uppercase tracking-widest text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
-            Under Development
-          </span>
-          <h2 className="mt-3 text-lg sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-            Mentorship Under Development
-          </h2>
-          <p className="mx-auto mt-2 max-w-xl text-xs sm:text-sm leading-relaxed text-slate-500 dark:text-slate-400">
-            <span className="sm:hidden">Mentorship tools are being refined and will launch soon.</span>
-            <span className="hidden sm:inline">We are actively refining the Mentorship experience—including learning pillars, tasks, grading, and mentor session workflows—to align seamlessly across scholar, mentor, and faculty accounts.</span>
-          </p>
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-            <button
-              type="button"
-              onClick={() => navigate('dashboard')}
-              className={buttonClass}
-            >
-              Back to Dashboard
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('chat')}
-              className={quietButtonClass}
-            >
-              <MessageCircle size={14} /> Open Direct Messages
-            </button>
-          </div>
-        </div>
       ) : activeView === 'academic-results' ? (
         <AcademicResultsSection
           records={records}

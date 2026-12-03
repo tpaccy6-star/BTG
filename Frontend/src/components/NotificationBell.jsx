@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Bell, CheckCheck, Trash2, Megaphone, ShieldAlert, MessageCircle, Info, ExternalLink } from 'lucide-react';
+import { Bell, CheckCheck, Trash2, Megaphone, ShieldAlert, MessageCircle, Info, ExternalLink, Video } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { getSocketClient } from '../utils/socketClient';
 
 export default function NotificationBell({ setCurrentView, isDarkMode }) {
   const [notifications, setNotifications] = useState([]);
@@ -13,7 +14,24 @@ export default function NotificationBell({ setCurrentView, isDarkMode }) {
 
     // Auto-refresh every 30 seconds
     const interval = setInterval(fetchNotifications, 30000);
-    return () => clearInterval(interval);
+
+    // Real-time refresh when new notification arrives via Socket.IO
+    const token = localStorage.getItem('token');
+    let socket = null;
+    const handleNewNotification = () => {
+      fetchNotifications();
+    };
+    if (token) {
+      socket = getSocketClient();
+      socket.on('notification:new', handleNewNotification);
+    }
+
+    return () => {
+      clearInterval(interval);
+      if (socket) {
+        socket.off('notification:new', handleNewNotification);
+      }
+    };
   }, []);
 
   // Close dropdown on click/touch outside or Escape key
@@ -108,7 +126,12 @@ export default function NotificationBell({ setCurrentView, isDarkMode }) {
     }
     setIsOpen(false);
 
-    if (item.type === 'message' && setCurrentView) {
+    if (item.type === 'live_session' || item.link?.startsWith('#/live/')) {
+      window.location.hash = item.link || '#/mentorship';
+    } else if (item.type === 'mentorship' && setCurrentView) {
+      setCurrentView('mentorship');
+      window.location.hash = item.link || '#/mentorship';
+    } else if (item.type === 'message' && setCurrentView) {
       setCurrentView('chat');
       window.location.hash = '#/chat';
     } else if (item.type === 'announcement' && setCurrentView) {
@@ -124,6 +147,8 @@ export default function NotificationBell({ setCurrentView, isDarkMode }) {
 
   const getTypeIcon = (type) => {
     switch (type) {
+      case 'live_session':
+        return <Video size={14} className="text-rose-500 dark:text-yellow-400" />;
       case 'announcement':
         return <Megaphone size={14} className="text-blue-600 dark:text-yellow-400" />;
       case 'message':

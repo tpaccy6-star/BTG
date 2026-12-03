@@ -3,25 +3,32 @@ import {
   ArrowDownToLine,
   Bell,
   Calendar,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   ClipboardCheck,
+  ClipboardList,
   Clock,
+  Copy,
+  Eye,
   FileText,
   LoaderCircle,
   Mail,
   MapPin,
   MessageSquare,
   Paperclip,
+  Play,
   Plus,
+  Radio,
   Send,
+  Square,
   Trash2,
   Upload,
   Users,
-  Video,
-  Wrench
+  Video
 } from 'lucide-react';
+import { getSocketClient } from '../utils/socketClient';
 
 const inputClass =
   'w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:focus:border-blue-400 dark:focus:ring-blue-950';
@@ -68,7 +75,8 @@ export default function TeacherMentorshipSection({
   currentUser,
   request,
   onNotice,
-  onError
+  onError,
+  onJoinLiveSession
 }) {
   const isScholar = userRole === 'scholar' || userRole === 'beneficiary';
   const canManage = ['teacher', 'admin', 'mentor'].includes(userRole);
@@ -78,6 +86,8 @@ export default function TeacherMentorshipSection({
   const [allScholars, setAllScholars] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [launchingId, setLaunchingId] = useState(null);
+  const [copiedId, setCopiedId] = useState(null);
 
   const [modeFilter, setModeFilter] = useState('all'); // 'all' | 'face_to_face' | 'online'
   const [showCreateForm, setShowCreateForm] = useState(false);
@@ -116,6 +126,88 @@ export default function TeacherMentorshipSection({
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  // Real-time live classroom status updates via Socket.IO
+  useEffect(() => {
+    const token = localStorage.getItem('token');
+    if (!token) return undefined;
+    const socket = getSocketClient();
+    const refresh = () => {
+      loadAll();
+    };
+    socket.on('live:session-created', refresh);
+    socket.on('live:session-started', refresh);
+    socket.on('live:session-ended', refresh);
+    socket.on('live:session-status-changed', refresh);
+    return () => {
+      socket.off('live:session-created', refresh);
+      socket.off('live:session-started', refresh);
+      socket.off('live:session-ended', refresh);
+      socket.off('live:session-status-changed', refresh);
+    };
+  }, [loadAll]);
+
+  const openLiveRoom = (liveSessionId) => {
+    if (!liveSessionId) return;
+    if (onJoinLiveSession) {
+      onJoinLiveSession(liveSessionId);
+    } else {
+      window.location.hash = `#/live/${liveSessionId}`;
+    }
+  };
+
+  const handleLaunchOrJoinLive = async (session) => {
+    onError?.('');
+    // If live session is already ended or already LIVE and user is scholar, jump directly
+    if (session.live_session_id && (session.live_room_status === 'ENDED' || (!canManage && session.live_room_status === 'LIVE'))) {
+      openLiveRoom(session.live_session_id);
+      return;
+    }
+
+    setLaunchingId(session.id);
+    try {
+      const res = await request(`/api/program/mentorship-sessions/${session.id}/launch-live`, {
+        method: 'POST'
+      });
+      if (res?.liveSessionId) {
+        openLiveRoom(res.liveSessionId);
+      } else {
+        onError?.('Could not open the live classroom room.');
+      }
+    } catch (err) {
+      onError?.(err.message || 'Could not start or join the live classroom.');
+    } finally {
+      setLaunchingId(null);
+    }
+  };
+
+  const handleEndLiveRoom = async (session) => {
+    if (!session.live_session_id) return;
+    if (!window.confirm('End this live video class for all participants?')) return;
+    setLaunchingId(session.id);
+    onError?.('');
+    try {
+      await request(`/api/live-sessions/${session.live_session_id}/end`, { method: 'POST' });
+      onNotice?.('Live video class ended.');
+      await loadAll();
+    } catch (err) {
+      onError?.(err.message || 'Could not end live class.');
+    } finally {
+      setLaunchingId(null);
+    }
+  };
+
+  const handleCopyLiveLink = async (session) => {
+    if (!session.live_session_id) return;
+    const url = `${window.location.origin}/#/live/${session.live_session_id}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedId(session.id);
+      setTimeout(() => setCopiedId((cur) => (cur === session.id ? null : cur)), 2000);
+    } catch {
+      onError?.('Could not copy live class link.');
+    }
+  };
 
   // Scholars belonging to currently checked cohorts
   const cohortFilteredScholars = useMemo(() => {
@@ -342,15 +434,54 @@ export default function TeacherMentorshipSection({
     }
   };
 
-  const downloadFile = async (url, fileName) => {
+  const fetchFileBlob = async (url) => {
+    const token = localStorage.getItem('token');
+    // Fetch as base64 JSON so download-manager extensions (e.g. IDM) never hijack binary fetch() into 204
+    const fetchUrl = url.includes('?') ? `${url}&format=base64` : `${url}?format=base64`;
+    const response = await fetch(fetchUrl, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store'
+    });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null);
+      throw new Error(payload?.detail || payload?.error || `Could not retrieve file (${response.status}).`);
+    }
+    const payload = await response.json();
+    if (!payload?.data) {
+      throw new Error('File content was empty.');
+    }
+    const binary = atob(payload.data);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new Blob([bytes], { type: payload.contentType || 'application/octet-stream' });
+  };
+
+  const viewFile = async (url) => {
+    onError?.('');
     try {
-      const response = await request(url);
-      const blobUrl = URL.createObjectURL(await response.blob());
+      const blob = await fetchFileBlob(url);
+      const blobUrl = URL.createObjectURL(blob);
+      window.open(blobUrl, '_blank', 'noopener,noreferrer');
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+    } catch (err) {
+      onError?.(err.message || 'Could not open file.');
+    }
+  };
+
+  const downloadFile = async (url, fileName) => {
+    onError?.('');
+    try {
+      const blob = await fetchFileBlob(url);
+      const blobUrl = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = blobUrl;
       anchor.download = fileName || 'download';
+      document.body.appendChild(anchor);
       anchor.click();
-      URL.revokeObjectURL(blobUrl);
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
     } catch (err) {
       onError?.(err.message || 'Could not download file.');
     }
@@ -520,8 +651,47 @@ export default function TeacherMentorshipSection({
     return sessions.filter((s) => s.delivery_mode === modeFilter);
   }, [modeFilter, sessions]);
 
+  const activeLiveSessions = useMemo(
+    () => sessions.filter((s) => s.delivery_mode === 'online' && s.live_room_status === 'LIVE'),
+    [sessions]
+  );
+
   return (
     <div className="space-y-5">
+      {/* Priority Live Online Class Banner */}
+      {activeLiveSessions.length > 0 && (
+        <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800/70 bg-gradient-to-r from-emerald-50 via-white to-indigo-50 dark:from-emerald-950/40 dark:via-slate-900 dark:to-indigo-950/40 p-4 sm:p-5 shadow-sm space-y-3">
+          <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+            <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-ping" />
+            <Radio size={14} />
+            <span>Live Online Class In Progress ({activeLiveSessions.length})</span>
+          </div>
+          <div className="space-y-2.5">
+            {activeLiveSessions.map((liveItem) => (
+              <div
+                key={liveItem.id}
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-emerald-200/80 dark:border-emerald-800/60 bg-white/90 dark:bg-slate-900/90 p-3.5"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-black text-slate-900 dark:text-white truncate">{liveItem.title}</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                    {liveItem.program_name} · Facilitator: {liveItem.mentor_name}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={launchingId === liveItem.id}
+                  onClick={() => handleLaunchOrJoinLive(liveItem)}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 py-2.5 text-xs font-black text-white shadow-sm shrink-0 transition"
+                >
+                  {launchingId === liveItem.id ? <LoaderCircle size={14} className="animate-spin" /> : <Video size={14} />}
+                  <span>{canManage ? 'Rejoin Live Room' : 'Join Live Class Now'}</span>
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       {/* Top Action & Filter Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -619,7 +789,7 @@ export default function TeacherMentorshipSection({
                     Online Session
                   </span>
                   <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    Uses Live Room (Under Development), automatic email reminders (1 day before &amp; exact time), materials, attendance &amp; assignment.
+                    Integrated Live Video Classroom (camera, mic, screen share, chat &amp; reactions), automatic email reminders, materials, attendance &amp; assignment.
                   </span>
                 </div>
               </button>
@@ -627,12 +797,12 @@ export default function TeacherMentorshipSection({
           </div>
 
           {form.delivery_mode === 'online' && (
-            <div className="rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/30 p-3.5 flex items-start gap-3">
-              <Wrench size={18} className="text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-              <div className="text-xs text-amber-900 dark:text-amber-200 space-y-1">
-                <p className="font-black">Live Room — Under Development</p>
+            <div className="rounded-xl border border-indigo-200 dark:border-indigo-800/70 bg-indigo-50/80 dark:bg-indigo-950/30 p-3.5 flex items-start gap-3">
+              <Video size={18} className="text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
+              <div className="text-xs text-indigo-950 dark:text-indigo-200 space-y-1">
+                <p className="font-black">Integrated Rise Her Live Classroom Ready</p>
                 <p>
-                  No venue is required for online sessions. When you select scholars and save this plan, automatic email notifications are dispatched immediately and automatic reminders will be sent <strong>1 day before</strong> and at the <strong>exact session time</strong>.
+                  Saving this plan automatically creates a live WebRTC video classroom with screen sharing, live chat, hand-raising, reactions, and automatic attendance sync. Invited scholars receive a direct room link by email and automatic reminders <strong>1 day before</strong> and at the <strong>exact start time</strong>.
                 </p>
               </div>
             </div>
@@ -706,7 +876,7 @@ export default function TeacherMentorshipSection({
               <div className="flex items-end">
                 <div className="w-full rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/60 dark:bg-indigo-950/30 px-3.5 py-2.5 text-xs font-bold text-indigo-800 dark:text-indigo-300 flex items-center gap-2">
                   <Video size={15} />
-                  <span>Location: Integrated Live Room (Under Development)</span>
+                  <span>Location: Rise Her Live Classroom (Auto-created)</span>
                 </div>
               </div>
             )}
@@ -1028,14 +1198,32 @@ export default function TeacherMentorshipSection({
                   <div className="space-y-2 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span
-                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider ${
                           isOnline
-                            ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800'
+                            ? session.live_room_status === 'LIVE'
+                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700'
+                              : session.live_room_status === 'ENDED'
+                                ? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                                : 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800'
                             : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800'
                         }`}
                       >
-                        {isOnline ? <Video size={11} /> : <MapPin size={11} />}
-                        {isOnline ? 'Online · Live Room (Under Dev)' : 'Face-to-Face'}
+                        {isOnline ? (
+                          session.live_room_status === 'LIVE' ? (
+                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-ping" />
+                          ) : (
+                            <Video size={11} />
+                          )
+                        ) : (
+                          <MapPin size={11} />
+                        )}
+                        {isOnline
+                          ? session.live_room_status === 'LIVE'
+                            ? 'Online · LIVE NOW'
+                            : session.live_room_status === 'ENDED'
+                              ? 'Online · Live Ended'
+                              : 'Online · Live Classroom'
+                          : 'Face-to-Face'}
                       </span>
                       <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-blue-50 text-blue-900 dark:bg-blue-950 dark:text-yellow-400">
                         {session.program_name}
@@ -1063,8 +1251,23 @@ export default function TeacherMentorshipSection({
                         {formatDateTime(session.scheduled_at)}
                       </span>
                       {isOnline ? (
-                        <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300 font-semibold">
-                          <Wrench size={13} /> Live Room (Under Development)
+                        <span
+                          className={`inline-flex items-center gap-1 font-semibold ${
+                            session.live_room_status === 'LIVE'
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : session.live_room_status === 'ENDED'
+                                ? 'text-slate-500 dark:text-slate-400'
+                                : 'text-indigo-700 dark:text-indigo-300'
+                          }`}
+                        >
+                          {session.live_room_status === 'LIVE' ? <Radio size={13} /> : <Video size={13} />}
+                          {session.live_room_status === 'LIVE'
+                            ? session.live_active_scholars?.length
+                              ? `Live Now · ${session.live_active_scholars.length} in room (${session.live_active_scholars.slice(0, 3).join(', ')}${session.live_active_scholars.length > 3 ? ` +${session.live_active_scholars.length - 3}` : ''})`
+                              : 'Live Classroom Active · Waiting for students'
+                            : session.live_room_status === 'ENDED'
+                              ? `Live Class Ended${session.live_joined_count ? ` · ${session.live_joined_count} attended` : ''}`
+                              : 'Integrated Live Classroom'}
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-200 font-semibold">
@@ -1096,6 +1299,52 @@ export default function TeacherMentorshipSection({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {isOnline && (
+                      <>
+                        {session.live_room_status === 'LIVE' ? (
+                          <button
+                            type="button"
+                            disabled={launchingId === session.id}
+                            onClick={() => handleLaunchOrJoinLive(session)}
+                            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2.5 text-xs font-black text-white shadow-sm transition disabled:opacity-50"
+                          >
+                            {launchingId === session.id ? <LoaderCircle size={14} className="animate-spin" /> : <Video size={14} />}
+                            <span>{canManage ? 'Rejoin Live' : 'Join Live Now'}</span>
+                          </button>
+                        ) : session.live_room_status === 'ENDED' ? (
+                          <button
+                            type="button"
+                            disabled={launchingId === session.id}
+                            onClick={() => handleLaunchOrJoinLive(session)}
+                            className={quietButtonClass}
+                          >
+                            <ClipboardList size={14} />
+                            <span>Live Summary</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={launchingId === session.id || session.status === 'Cancelled'}
+                            onClick={() => handleLaunchOrJoinLive(session)}
+                            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3.5 py-2.5 text-xs font-black text-white shadow-sm transition disabled:opacity-50"
+                          >
+                            {launchingId === session.id ? <LoaderCircle size={14} className="animate-spin" /> : <Play size={13} />}
+                            <span>{canManage ? 'Start Live Class' : 'Enter Live Room'}</span>
+                          </button>
+                        )}
+                        {canManage && session.live_room_status === 'LIVE' && (
+                          <button
+                            type="button"
+                            disabled={launchingId === session.id}
+                            onClick={() => handleEndLiveRoom(session)}
+                            className="inline-flex items-center justify-center gap-1 rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50/70 dark:bg-red-950/30 px-3 py-2.5 text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/60 transition disabled:opacity-50"
+                          >
+                            <Square size={12} />
+                            <span>End Live</span>
+                          </button>
+                        )}
+                      </>
+                    )}
                     <button
                       type="button"
                       onClick={() => openSession(session)}
@@ -1189,13 +1438,73 @@ export default function TeacherMentorshipSection({
                           )}
 
                           {isOnline ? (
-                            <div className="rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-950/30 p-3 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
-                              <Wrench size={15} className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
-                              <div>
-                                <p className="font-black">Online Live Room — Under Development</p>
-                                <p className="mt-0.5">
-                                  Live video room integration is currently under development. All materials, attendance, assignments, feedback, and automatic email reminders are active.
-                                </p>
+                            <div className="rounded-xl border border-indigo-200 dark:border-indigo-800/70 bg-indigo-50/60 dark:bg-indigo-950/30 p-3.5 text-xs space-y-3">
+                              <div className="flex flex-wrap items-start justify-between gap-2">
+                                <div className="flex items-start gap-2.5 text-indigo-950 dark:text-indigo-200">
+                                  <Video size={16} className="shrink-0 mt-0.5 text-indigo-600 dark:text-indigo-400" />
+                                  <div>
+                                    <p className="font-black">
+                                      Rise Her Live Video Classroom ·{' '}
+                                      {session.live_room_status === 'LIVE'
+                                        ? 'Live Now'
+                                        : session.live_room_status === 'ENDED'
+                                          ? 'Ended'
+                                          : 'Ready to Launch'}
+                                    </p>
+                                    <p className="mt-0.5 text-indigo-800/80 dark:text-indigo-300/80">
+                                      Native WebRTC classroom with audio, video, screen share, live chat, reactions, hand-raising, and automatic attendance sync.
+                                    </p>
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  disabled={launchingId === session.id || session.status === 'Cancelled'}
+                                  onClick={() => handleLaunchOrJoinLive(session)}
+                                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black text-white transition disabled:opacity-50 ${
+                                    session.live_room_status === 'LIVE'
+                                      ? 'bg-emerald-600 hover:bg-emerald-700'
+                                      : session.live_room_status === 'ENDED'
+                                        ? 'bg-slate-700 hover:bg-slate-800'
+                                        : 'bg-indigo-600 hover:bg-indigo-700'
+                                  }`}
+                                >
+                                  {launchingId === session.id ? (
+                                    <LoaderCircle size={13} className="animate-spin" />
+                                  ) : session.live_room_status === 'ENDED' ? (
+                                    <ClipboardList size={13} />
+                                  ) : (
+                                    <Video size={13} />
+                                  )}
+                                  <span>
+                                    {session.live_room_status === 'LIVE'
+                                      ? canManage ? 'Rejoin Live Classroom' : 'Join Live Classroom Now'
+                                      : session.live_room_status === 'ENDED'
+                                        ? 'View Live Attendance Summary'
+                                        : canManage ? 'Start Live Classroom' : 'Open Live Classroom'}
+                                  </span>
+                                </button>
+                                {session.live_session_id && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCopyLiveLink(session)}
+                                    className={quietButtonClass}
+                                  >
+                                    {copiedId === session.id ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />}
+                                    <span>{copiedId === session.id ? 'Link Copied' : 'Copy Room Link'}</span>
+                                  </button>
+                                )}
+                                {canManage && session.live_room_status === 'LIVE' && (
+                                  <button
+                                    type="button"
+                                    disabled={launchingId === session.id}
+                                    onClick={() => handleEndLiveRoom(session)}
+                                    className="inline-flex items-center gap-1 rounded-xl border border-red-200 dark:border-red-900/60 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-bold text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
+                                  >
+                                    <Square size={12} /> End Live Room
+                                  </button>
+                                )}
                               </div>
                             </div>
                           ) : (
@@ -1294,6 +1603,15 @@ export default function TeacherMentorshipSection({
                                     <p className="text-[10px] text-slate-400">{formatFileSize(mat.file_size)}</p>
                                   </div>
                                   <div className="flex items-center gap-1.5 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        viewFile(`/api/program/mentorship-sessions/materials/${mat.id}/download`)
+                                      }
+                                      className={quietButtonClass}
+                                    >
+                                      <Eye size={13} /> Read
+                                    </button>
                                     <button
                                       type="button"
                                       onClick={() =>

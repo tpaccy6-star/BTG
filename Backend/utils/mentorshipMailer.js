@@ -108,6 +108,10 @@ export async function dispatchOnlineSessionReminder(session, reminderType = 'sch
       })
     : 'Scheduled time TBA';
 
+  const appOrigin = (process.env.FRONTEND_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/$/, '');
+  const liveHash = session.liveSessionId ? `#/live/${session.liveSessionId}` : '#/mentorship';
+  const liveUrl = appOrigin ? `${appOrigin}/${liveHash}` : liveHash;
+
   let subject = '';
   let notifTitle = '';
   let bodyText = '';
@@ -117,39 +121,42 @@ export async function dispatchOnlineSessionReminder(session, reminderType = 'sch
     notifTitle = `Online Mentorship Tomorrow: ${session.title}`;
     bodyText =
       `Hello,\n\n` +
-      `This is an automatic 1-day reminder for your upcoming online mentorship session.\n\n` +
+      `This is an automatic 1-day reminder for your upcoming online mentorship class.\n\n` +
       `Program: ${session.programName}\n` +
       `Session: ${session.title}\n` +
       `Facilitator: ${session.mentorName}\n` +
       `Date & Time: ${whenLabel}\n` +
-      `Format: Online (Live Room — currently under development; your teacher will share any direct link updates in the portal)\n\n` +
+      `Format: Online Live Classroom\n` +
+      `Live Classroom Link: ${liveUrl}\n\n` +
       `Goal: ${session.goal}\n\n` +
-      `Please log in to the Rise Her portal to review reference materials and any assignments.\n`;
+      `Please log in to the Rise Her portal to review reference materials and join the live room on time.\n`;
   } else if (reminderType === 'exact_time') {
     subject = `Starting Now: ${session.programName} — ${session.title}`;
     notifTitle = `Online Mentorship Starting Now: ${session.title}`;
     bodyText =
       `Hello,\n\n` +
-      `Your online mentorship session is starting now!\n\n` +
+      `Your online mentorship live class is starting now!\n\n` +
       `Program: ${session.programName}\n` +
       `Session: ${session.title}\n` +
       `Facilitator: ${session.mentorName}\n` +
       `Start Time: ${whenLabel}\n` +
-      `Format: Online (Live Room — under development)\n\n` +
-      `Open the Rise Her portal -> Program Suite -> Mentorship to access materials and assignments.\n`;
+      `Format: Online Live Classroom\n` +
+      `Join Live Classroom Now: ${liveUrl}\n\n` +
+      `Open the link above or go to the Rise Her portal -> Program Suite -> Mentorship to join.\n`;
   } else {
     subject = `New Online Mentorship Scheduled: ${session.programName} — ${session.title}`;
     notifTitle = `Online Mentorship Scheduled: ${session.title}`;
     bodyText =
       `Hello,\n\n` +
-      `You have been invited to an online mentorship session.\n\n` +
+      `You have been invited to an online mentorship live class.\n\n` +
       `Program: ${session.programName}\n` +
       `Session: ${session.title}\n` +
       `Facilitator: ${session.mentorName}\n` +
       `Date & Time: ${whenLabel}\n` +
-      `Format: Online (Live Room — under development)\n` +
+      `Format: Online Live Classroom\n` +
+      `Live Classroom Link: ${liveUrl}\n` +
       `Goal: ${session.goal}\n\n` +
-      `Automatic email reminders will be sent 1 day before the session and at the exact start time.\n`;
+      `Automatic email reminders will be sent 1 day before the class and at the exact start time.\n`;
   }
 
   const emailResult = await sendEmailToRecipients({
@@ -159,6 +166,7 @@ export async function dispatchOnlineSessionReminder(session, reminderType = 'sch
     html: `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#0f172a">
       <h2 style="color:#1e3a8a;margin-bottom:8px;">${subject}</h2>
       <p style="white-space:pre-line;">${bodyText}</p>
+      <p style="margin-top:16px;"><a href="${liveUrl}" style="display:inline-block;padding:10px 18px;border-radius:10px;background:#1a365f;color:#ffffff;text-decoration:none;font-weight:700;">Open Live Classroom</a></p>
       <p style="font-size:12px;color:#64748b;margin-top:20px;">Rise Her · Generation Rise Foundation</p>
     </div>`
   });
@@ -169,8 +177,8 @@ export async function dispatchOnlineSessionReminder(session, reminderType = 'sch
       userId: s.id,
       title: notifTitle,
       message: `${session.programName} with ${session.mentorName} (${whenLabel}).`,
-      type: 'mentorship',
-      link: '#/mentorship'
+      type: session.liveSessionId ? 'live_session' : 'mentorship',
+      link: liveHash
     }))
   );
 

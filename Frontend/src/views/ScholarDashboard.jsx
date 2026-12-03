@@ -1,20 +1,22 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
   Bus,
-  Construction,
   GraduationCap,
   HeartHandshake,
   Home,
   Laptop,
   LoaderCircle,
   MessageCircle,
+  Radio,
   Sparkles,
   Users,
+  Video,
   Wallet
 } from 'lucide-react';
 import { motion } from 'framer-motion';
+import { getSocketClient } from '../utils/socketClient';
 
 function StatusBadge({ value }) {
   const tone =
@@ -31,9 +33,29 @@ function StatusBadge({ value }) {
   );
 }
 
-export default function ScholarDashboard({ currentUser, setCurrentView }) {
+export default function ScholarDashboard({ currentUser, setCurrentView, onJoinLiveSession }) {
   const [dashboard, setDashboard] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [liveClasses, setLiveClasses] = useState([]);
+
+  const loadLiveClasses = useCallback(async () => {
+    try {
+      const token = localStorage.getItem('token');
+      if (!token) return;
+      const res = await fetch('/api/program/mentorship-sessions', {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const list = await res.json();
+        const active = (Array.isArray(list) ? list : []).filter(
+          (s) => s.delivery_mode === 'online' && s.live_room_status === 'LIVE' && s.live_session_id
+        );
+        setLiveClasses(active);
+      }
+    } catch (err) {
+      console.error('Failed to check live classes:', err);
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -55,10 +77,38 @@ export default function ScholarDashboard({ currentUser, setCurrentView }) {
       }
     };
     loadDashboard();
+    loadLiveClasses();
     return () => {
       active = false;
     };
-  }, [currentUser?.id]);
+  }, [currentUser?.id, loadLiveClasses]);
+
+  // Real-time updates when a lecturer starts or ends an online class
+  useEffect(() => {
+    const token = localStorage.getItem('token');
+    if (!token) return undefined;
+    const socket = getSocketClient();
+    const refreshLive = () => {
+      loadLiveClasses();
+    };
+    socket.on('live:session-started', refreshLive);
+    socket.on('live:session-ended', refreshLive);
+    socket.on('live:session-status-changed', refreshLive);
+    return () => {
+      socket.off('live:session-started', refreshLive);
+      socket.off('live:session-ended', refreshLive);
+      socket.off('live:session-status-changed', refreshLive);
+    };
+  }, [loadLiveClasses]);
+
+  const joinLiveClass = (liveSessionId) => {
+    if (!liveSessionId) return;
+    if (onJoinLiveSession) {
+      onJoinLiveSession(liveSessionId);
+    } else {
+      window.location.hash = `#/live/${liveSessionId}`;
+    }
+  };
 
   const navigate = (viewId) => {
     setCurrentView(viewId);
@@ -120,6 +170,46 @@ export default function ScholarDashboard({ currentUser, setCurrentView }) {
           </button>
         </div>
       </div>
+
+      {/* Live Class Started Join Banner */}
+      {liveClasses.length > 0 && (
+        <div className="rounded-2xl border-2 border-emerald-400/80 dark:border-emerald-700 bg-gradient-to-r from-emerald-50 via-white to-indigo-50 dark:from-emerald-950/60 dark:via-slate-900 dark:to-indigo-950/50 p-4 sm:p-5 shadow-md space-y-3">
+          <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+            <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-ping" />
+            <Radio size={14} />
+            <span>Your Live Class Has Started — Join Now</span>
+          </div>
+          <div className="space-y-2.5">
+            {liveClasses.map((liveClass) => (
+              <div
+                key={liveClass.id}
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-white/95 dark:bg-slate-900/90 p-3.5"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm sm:text-base font-black text-slate-900 dark:text-white truncate">
+                    {liveClass.title}
+                  </p>
+                  <p className="text-xs font-semibold text-slate-600 dark:text-slate-300 truncate">
+                    {liveClass.mentor_name} started {liveClass.program_name}. Click to join the live classroom.
+                  </p>
+                </div>
+                <a
+                  href={`#/live/${liveClass.live_session_id}`}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    joinLiveClass(liveClass.live_session_id);
+                  }}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-5 py-2.5 text-xs font-black text-white shadow-sm shrink-0 transition"
+                >
+                  <Video size={15} />
+                  <span>Join Live Class</span>
+                  <ArrowRight size={14} />
+                </a>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Live KPI Overview Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -385,24 +475,33 @@ export default function ScholarDashboard({ currentUser, setCurrentView }) {
             </button>
           </div>
 
-          {/* Mentorship Under Development + Direct Messages Card */}
+          {/* Mentorship & Live Online Classes Card */}
           <div className="bg-gradient-to-br from-blue-900 to-blue-950 dark:from-slate-900 dark:to-slate-950 p-6 rounded-[24px] text-white border border-transparent dark:border-slate-800 shadow-md space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-base font-black">Mentorship</h3>
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-300 border border-amber-400/30">
-                <Construction size={11} /> Under Development
+              <h3 className="text-base font-black">Mentorship &amp; Live Classes</h3>
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/20 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-300 border border-emerald-400/30">
+                Live Ready
               </span>
             </div>
             <p className="hidden sm:block text-blue-200 dark:text-slate-300 text-xs font-medium leading-relaxed">
-              The full Mentorship workspace is currently being refined. You can still reach mentors and peers directly through Messages.
+              Join scheduled online live classrooms, access reference materials, and submit assignments directly in your Mentorship workspace.
             </p>
-            <button
-              type="button"
-              onClick={() => navigate('chat')}
-              className="rise-btn-gold px-5 py-2.5 font-bold rounded-xl text-[11px] uppercase tracking-widest inline-flex items-center gap-1.5"
-            >
-              <MessageCircle size={14} /> Open Messages
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => navigate('mentorship')}
+                className="rise-btn-gold px-4 py-2.5 font-bold rounded-xl text-[11px] uppercase tracking-widest inline-flex items-center gap-1.5"
+              >
+                <ArrowRight size={14} /> Open Mentorship
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('chat')}
+                className="px-4 py-2.5 font-bold rounded-xl text-[11px] uppercase tracking-widest inline-flex items-center gap-1.5 bg-white/10 hover:bg-white/20 text-white transition"
+              >
+                <MessageCircle size={14} /> Messages
+              </button>
+            </div>
           </div>
         </div>
       </div>

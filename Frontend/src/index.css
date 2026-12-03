@@ -518,3 +518,28 @@ svg {
   image-rendering: -webkit-optimize-contrast;
   image-rendering: crisp-edges;
 }
+
+/* Live Classroom floating emoji reactions */
+@keyframes floatUpQuick {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.75);
+  }
+  15% {
+    opacity: 1;
+    transform: translateY(-10px) scale(1.08);
+  }
+  80% {
+    opacity: 0.95;
+    transform: translateY(-180px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-240px) scale(0.92);
+  }
+}
+
+.live-float-reaction {
+  animation: floatUpQuick 2.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}

@@ -8,6 +8,8 @@ import { AnimatePresence } from 'framer-motion';
 // Import modular layouts and views
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
+import LiveClassAlertListener from './components/live/LiveClassAlertListener';
+import { resetSocketClient } from './utils/socketClient';
 import LoginPage from './views/LoginPage';
 import ScholarDashboard from './views/ScholarDashboard';
 import TeacherDashboard from './views/TeacherDashboard';
@@ -15,6 +17,7 @@ import AdminDashboard from './views/AdminDashboard';
 import LessonView from './views/LessonView';
 import DirectMessagesView from './views/DirectMessagesView';
 import ProfileView from './views/ProfileView';
+import LiveClassroomView from './views/LiveClassroomView';
 
 // Newly implemented dashboard views
 import ScholarsView from './views/ScholarsView';
@@ -37,6 +40,7 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState(null);
   const [userRole, setUserRole] = useState('scholar');
   const [currentView, setCurrentView] = useState('dashboard');
+  const [activeLiveSessionId, setActiveLiveSessionId] = useState(null);
   const [curriculumPillar, setCurriculumPillar] = useState('career');
   const [settingsTab, setSettingsTab] = useState('general');
   const [isDesktopSidebarOpen, setIsDesktopSidebarOpen] = useState(true);
@@ -126,6 +130,19 @@ export default function App() {
       if (hash && hash !== '#/login' && hash !== '#/home') {
         const clean = hash.replace(/^#\//, '');
         const [view, sub, sub2] = clean.split('/');
+        if (view === 'live' && sub) {
+          setActiveLiveSessionId(sub);
+          setCurrentView('live-room');
+          if (!localStorage.getItem('token')) {
+            sessionStorage.setItem('pendingLiveSessionId', sub);
+          }
+          return;
+        }
+        if (view === 'live-classroom') {
+          setCurrentView('mentorship');
+          window.location.hash = '#/mentorship';
+          return;
+        }
         if (view === 'programs' || view === 'reports') {
           setCurrentView('dashboard');
           window.location.hash = '#/dashboard';
@@ -169,7 +186,8 @@ export default function App() {
     if (!isLoggedIn || userRole !== 'mentor') return;
     const allowedMentorViews = [
       'chat', 'profile', 'settings', 'announcements', 'scholars',
-      'academic-results', 'friendly-weeks', 'mentorship', 'lesson'
+      'academic-results', 'friendly-weeks', 'mentorship', 'lesson',
+      'live-room'
     ];
     if (!allowedMentorViews.includes(currentView)) {
       setCurrentView('scholars');
@@ -181,7 +199,8 @@ export default function App() {
     if (!isLoggedIn || userRole !== 'teacher') return;
     const allowedTeacherViews = [
       'dashboard', 'cohorts', 'mentorship', 'assistance',
-      'announcements', 'chat', 'profile', 'settings'
+      'announcements', 'chat', 'profile', 'settings',
+      'live-room'
     ];
     if (!allowedTeacherViews.includes(currentView)) {
       const fallback = ['reports', 'academic-results', 'friendly-weeks'].includes(currentView)
@@ -238,18 +257,35 @@ export default function App() {
     }
   };
 
+  const openLiveSession = (sessionId) => {
+    if (!sessionId) return;
+    setActiveLiveSessionId(sessionId);
+    setCurrentView('live-room');
+    window.location.hash = `#/live/${sessionId}`;
+  };
+
   const handleLoginSuccess = (data) => {
     localStorage.setItem('token', data.token);
+    resetSocketClient();
     setCurrentUser(data.user);
     setUserRole(data.user.role);
     setIsLoggedIn(true);
+    const pendingLiveId = sessionStorage.getItem('pendingLiveSessionId');
+    if (pendingLiveId) {
+      sessionStorage.removeItem('pendingLiveSessionId');
+      openLiveSession(pendingLiveId);
+      return;
+    }
     const landingView = data.user.role === 'mentor' ? 'chat' : 'dashboard';
     setCurrentView(landingView);
     window.location.hash = `#/${landingView}`;
   };
 
   const handleLogout = () => {
+    resetSocketClient();
     localStorage.removeItem('token');
+    sessionStorage.removeItem('pendingLiveSessionId');
+    setActiveLiveSessionId(null);
     setCurrentUser(null);
     setIsLoggedIn(false);
     setCurrentView('dashboard');
@@ -280,6 +316,23 @@ export default function App() {
   // --- Auth layout guards ---
   if (!isLoggedIn) {
     return <LoginPage onLoginSuccess={handleLoginSuccess} isDarkMode={isDarkMode} setIsDarkMode={setIsDarkMode} />;
+  }
+
+  // Standalone full-screen Live Classroom Room (no Sidebar, Header, or MobileNavbar)
+  if (currentView === 'live-room' && activeLiveSessionId) {
+    return (
+      <div className={isDarkMode ? 'dark' : ''}>
+        <LiveClassroomView
+          sessionId={activeLiveSessionId}
+          currentUser={currentUser}
+          onExit={() => {
+            setActiveLiveSessionId(null);
+            setCurrentView('mentorship');
+            window.location.hash = '#/mentorship';
+          }}
+        />
+      </div>
+    );
   }
 
   // Mobile Bottom Navigation Component
@@ -365,6 +418,10 @@ export default function App() {
     <div className={`rise-app flex h-screen font-sans overflow-hidden transition-colors duration-200 ${
       isDarkMode ? 'dark' : ''
     }`}>
+      <LiveClassAlertListener
+        isSuppressed={currentView === 'live-room'}
+        onJoinSession={openLiveSession}
+      />
       
       <Sidebar
         userRole={userRole}
@@ -402,7 +459,12 @@ export default function App() {
             <div className="w-full max-w-[1440px] mx-auto h-full">
               <AnimatePresence mode="wait">
                 {currentView === 'dashboard' && (userRole === 'scholar' || userRole === 'beneficiary') && (
-                  <ScholarDashboard currentUser={currentUser} setCurrentView={setCurrentView} key="scholar-dash" />
+                  <ScholarDashboard
+                    currentUser={currentUser}
+                    setCurrentView={setCurrentView}
+                    onJoinLiveSession={openLiveSession}
+                    key="scholar-dash"
+                  />
                 )}
                 {currentView === 'dashboard' && userRole === 'teacher' && (
                   <TeacherDashboard currentUser={currentUser} setCurrentView={setCurrentView} key="teacher-dash" />
@@ -460,6 +522,7 @@ export default function App() {
                     setCurrentView={setCurrentView}
                     userRole={userRole}
                     currentUser={currentUser}
+                    onJoinLiveSession={openLiveSession}
                     onOpenSidebarLevels={() => {
                       if (window.innerWidth >= 1024) setIsDesktopSidebarOpen(true);
                       else setIsMobileDrawerOpen(true);

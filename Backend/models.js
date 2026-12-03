@@ -824,6 +824,11 @@ export const MentorshipSession = sequelize.define('MentorshipSession', {
     type: DataTypes.STRING(255),
     allowNull: true
   },
+  liveSessionId: {
+    type: DataTypes.UUID,
+    allowNull: true,
+    field: 'live_session_id'
+  },
   scheduledAt: {
     type: DataTypes.DATE,
     allowNull: true,
@@ -1064,6 +1069,103 @@ export const MentorshipSubmission = sequelize.define('MentorshipSubmission', {
   indexes: [{ unique: true, fields: ['session_id', 'scholar_id'] }]
 });
 
+// --- Live Classroom Models (Native WebRTC P2P + Socket.IO) ---
+export const LiveSession = sequelize.define('LiveSession', {
+  id: {
+    type: DataTypes.UUID,
+    defaultValue: DataTypes.UUIDV4,
+    primaryKey: true
+  },
+  hostId: {
+    type: DataTypes.UUID,
+    allowNull: false,
+    field: 'host_id'
+  },
+  cohortId: {
+    type: DataTypes.INTEGER,
+    allowNull: true,
+    field: 'cohort_id'
+  },
+  title: {
+    type: DataTypes.STRING(255),
+    allowNull: false
+  },
+  topic: {
+    type: DataTypes.TEXT,
+    allowNull: true
+  },
+  type: {
+    type: DataTypes.STRING(20),
+    allowNull: false,
+    defaultValue: 'GROUP' // 'ONE_ON_ONE' | 'GROUP'
+  },
+  status: {
+    type: DataTypes.STRING(20),
+    allowNull: false,
+    defaultValue: 'UPCOMING' // 'UPCOMING' | 'LIVE' | 'ENDED'
+  },
+  scheduledAt: {
+    type: DataTypes.DATE,
+    allowNull: true,
+    field: 'scheduled_at'
+  },
+  startedAt: {
+    type: DataTypes.DATE,
+    allowNull: true,
+    field: 'started_at'
+  },
+  endedAt: {
+    type: DataTypes.DATE,
+    allowNull: true,
+    field: 'ended_at'
+  }
+}, {
+  ...programTimestamps,
+  tableName: 'live_sessions',
+  indexes: [{ fields: ['host_id', 'status'] }]
+});
+
+export const LiveSessionParticipant = sequelize.define('LiveSessionParticipant', {
+  id: {
+    type: DataTypes.UUID,
+    defaultValue: DataTypes.UUIDV4,
+    primaryKey: true
+  },
+  sessionId: {
+    type: DataTypes.UUID,
+    allowNull: false,
+    field: 'session_id'
+  },
+  scholarId: {
+    type: DataTypes.UUID,
+    allowNull: false,
+    field: 'scholar_id'
+  },
+  status: {
+    type: DataTypes.STRING(20),
+    allowNull: false,
+    defaultValue: 'INVITED' // 'INVITED' | 'JOINED' | 'LEFT' | 'REMOVED'
+  },
+  joinedAt: {
+    type: DataTypes.DATE,
+    allowNull: true,
+    field: 'joined_at'
+  },
+  leftAt: {
+    type: DataTypes.DATE,
+    allowNull: true,
+    field: 'left_at'
+  }
+}, {
+  ...programTimestamps,
+  tableName: 'live_session_participants',
+  indexes: [
+    { unique: true, fields: ['session_id', 'scholar_id'] },
+    { fields: ['scholar_id', 'status'] },
+    { fields: ['session_id'] }
+  ]
+});
+
 // --- Associations ---
 User.hasMany(Submission, { foreignKey: 'scholarId', as: 'submissions' });
 Submission.belongsTo(User, { foreignKey: 'scholarId', as: 'scholar' });
@@ -1122,6 +1224,8 @@ ProgramSupportRequest.belongsTo(User, { foreignKey: 'beneficiaryId', as: 'benefi
 
 User.hasMany(MentorshipSession, { foreignKey: 'createdById', as: 'createdMentorshipSessions' });
 MentorshipSession.belongsTo(User, { foreignKey: 'createdById', as: 'createdBy' });
+MentorshipSession.belongsTo(LiveSession, { foreignKey: 'liveSessionId', as: 'liveSession' });
+LiveSession.hasOne(MentorshipSession, { foreignKey: 'liveSessionId', as: 'mentorshipSession' });
 
 MentorshipSession.hasMany(MentorshipMaterial, { foreignKey: 'sessionId', as: 'materials', onDelete: 'CASCADE', hooks: true });
 MentorshipMaterial.belongsTo(MentorshipSession, { foreignKey: 'sessionId', as: 'session' });
@@ -1136,9 +1240,19 @@ MentorshipSubmission.belongsTo(MentorshipSession, { foreignKey: 'sessionId', as:
 MentorshipSubmission.belongsTo(User, { foreignKey: 'scholarId', as: 'scholar' });
 MentorshipSubmission.belongsTo(User, { foreignKey: 'reviewedById', as: 'reviewedBy' });
 
+User.hasMany(LiveSession, { foreignKey: 'hostId', as: 'hostedLiveSessions' });
+LiveSession.belongsTo(User, { foreignKey: 'hostId', as: 'host' });
+Cohort.hasMany(LiveSession, { foreignKey: 'cohortId', as: 'liveSessions' });
+LiveSession.belongsTo(Cohort, { foreignKey: 'cohortId', as: 'cohort' });
+LiveSession.hasMany(LiveSessionParticipant, { foreignKey: 'sessionId', as: 'participants', onDelete: 'CASCADE', hooks: true });
+LiveSessionParticipant.belongsTo(LiveSession, { foreignKey: 'sessionId', as: 'session' });
+User.hasMany(LiveSessionParticipant, { foreignKey: 'scholarId', as: 'liveParticipations', onDelete: 'CASCADE', hooks: true });
+LiveSessionParticipant.belongsTo(User, { foreignKey: 'scholarId', as: 'scholar' });
+
 export default {
   User, Lesson, Submission, Message, Attendance, Announcement, Notification, Cohort,
   ProgramReport, ProgramAcademicResult, ProgramAcademicModule, ProgramModuleTemplate,
   ProgramFriendlyWeek, ProgramMentorship, ProgramAssistance, ProgramSupportRequest, ProgramAttachment,
-  MentorshipSession, MentorshipMaterial, MentorshipAttendance, MentorshipSubmission
+  MentorshipSession, MentorshipMaterial, MentorshipAttendance, MentorshipSubmission,
+  LiveSession, LiveSessionParticipant
 };

@@ -6,6 +6,8 @@ import { randomUUID } from 'node:crypto';
 import { Op } from 'sequelize';
 import {
   Cohort,
+  LiveSession,
+  LiveSessionParticipant,
   MentorshipAttendance,
   MentorshipMaterial,
   MentorshipSession,
@@ -19,6 +21,7 @@ import {
   runMentorshipReminderSweep,
   safeParseJsonArray
 } from '../utils/mentorshipMailer.js';
+import { clearLiveRoom, getLiveIO, getLiveRoomParticipants } from '../sockets/liveClassroom.js';
 
 const router = express.Router();
 router.use(authenticateToken);
@@ -181,6 +184,17 @@ async function serializeSessions(rawSessions, viewer) {
     const presentCount = attendanceRecords.filter((a) => a.status === 'present').length;
     const lateCount = attendanceRecords.filter((a) => a.status === 'late').length;
 
+    const liveParticipants = item.liveSession?.participants || [];
+    const activeInMemory = item.liveSessionId ? getLiveRoomParticipants(item.liveSessionId) : [];
+    const joinedParticipants = liveParticipants.filter((p) => p.status === 'JOINED' || p.joinedAt);
+    const liveJoinedCount = Math.max(
+      joinedParticipants.length,
+      activeInMemory.filter((p) => !p.isHost).length
+    );
+    const liveActiveScholars = activeInMemory
+      .filter((p) => !p.isHost)
+      .map((p) => `${p.firstName || ''} ${p.lastName || ''}`.trim() || p.email || 'Scholar');
+
     return {
       id: item.id,
       created_by_id: item.createdById,
@@ -191,7 +205,14 @@ async function serializeSessions(rawSessions, viewer) {
       notes: item.notes || '',
       delivery_mode: item.deliveryMode, // 'face_to_face' | 'online'
       venue: item.deliveryMode === 'online' ? null : (item.venue || ''),
-      live_room_status: item.deliveryMode === 'online' ? 'under_development' : null,
+      live_session_id: item.liveSessionId || null,
+      live_room_status: item.deliveryMode === 'online'
+        ? (item.liveSession?.status || (item.status === 'Completed' || item.status === 'Cancelled' ? 'ENDED' : 'UPCOMING'))
+        : null,
+      live_started_at: item.liveSession?.startedAt || null,
+      live_ended_at: item.liveSession?.endedAt || null,
+      live_joined_count: liveJoinedCount,
+      live_active_scholars: liveActiveScholars,
       scheduled_at: item.scheduledAt,
       status: item.status,
       cohort_ids: cohortIds,
@@ -230,6 +251,71 @@ async function serializeSessions(rawSessions, viewer) {
   });
 }
 
+async function resolveOnlineScholarIds(session) {
+  const explicitIds = safeParseJsonArray(session.scholarIdsJson).filter((id) => typeof id === 'string' && id.trim());
+  const cohortIds = safeParseJsonArray(session.cohortIdsJson)
+    .map(Number)
+    .filter((n) => Number.isInteger(n) && n > 0);
+
+  if (explicitIds.length) {
+    const users = await User.findAll({
+      where: { id: { [Op.in]: explicitIds }, role: 'scholar' },
+      attributes: ['id']
+    });
+    return users.map((u) => u.id);
+  }
+  if (cohortIds.length) {
+    const users = await User.findAll({
+      where: { cohortId: { [Op.in]: cohortIds }, role: 'scholar' },
+      attributes: ['id']
+    });
+    return users.map((u) => u.id);
+  }
+  return [];
+}
+
+async function ensureLinkedLiveSession(session, fallbackHostId) {
+  if (!session || session.deliveryMode !== 'online') return null;
+
+  if (session.liveSessionId) {
+    const existing = await LiveSession.findByPk(session.liveSessionId, {
+      include: [{ model: LiveSessionParticipant, as: 'participants', required: false }]
+    });
+    if (existing) return existing;
+  }
+
+  const scholarIds = await resolveOnlineScholarIds(session);
+  const cohortIds = safeParseJsonArray(session.cohortIdsJson)
+    .map(Number)
+    .filter((n) => Number.isInteger(n) && n > 0);
+
+  const liveSession = await LiveSession.create({
+    hostId: session.createdById || fallbackHostId,
+    cohortId: cohortIds[0] || null,
+    title: session.title || session.programName,
+    topic: session.goal || '',
+    type: scholarIds.length === 1 ? 'ONE_ON_ONE' : 'GROUP',
+    status: session.status === 'Completed' || session.status === 'Cancelled' ? 'ENDED' : 'UPCOMING',
+    scheduledAt: session.scheduledAt || null
+  });
+
+  if (scholarIds.length > 0) {
+    await LiveSessionParticipant.bulkCreate(
+      scholarIds.map((scholarId) => ({
+        sessionId: liveSession.id,
+        scholarId,
+        status: 'INVITED'
+      })),
+      { ignoreDuplicates: true }
+    );
+  }
+
+  await session.update({ liveSessionId: liveSession.id });
+  return LiveSession.findByPk(liveSession.id, {
+    include: [{ model: LiveSessionParticipant, as: 'participants', required: false }]
+  });
+}
+
 function sessionIncludes() {
   return [
     { model: MentorshipMaterial, as: 'materials', required: false },
@@ -244,6 +330,12 @@ function sessionIncludes() {
       as: 'submissions',
       required: false,
       include: [{ model: User, as: 'scholar', attributes: ['id', 'name', 'email'] }]
+    },
+    {
+      model: LiveSession,
+      as: 'liveSession',
+      required: false,
+      include: [{ model: LiveSessionParticipant, as: 'participants', required: false }]
     }
   ];
 }
@@ -358,6 +450,25 @@ router.post('/', asyncRoute(async (req, res) => {
     status: 'Scheduled'
   });
 
+  // Provision integrated WebRTC Live Classroom for online mentorship sessions
+  if (normalizedMode === 'online') {
+    const linkedLive = await ensureLinkedLiveSession(session, req.user.id);
+    const io = getLiveIO();
+    if (io && linkedLive) {
+      scholarIds.forEach((sid) => {
+        io.to(`user:${sid}`).emit('live:session-created', {
+          sessionId: linkedLive.id,
+          mentorshipSessionId: session.id,
+          title: session.title,
+          topic: session.goal,
+          hostName: session.mentorName,
+          scheduledAt: session.scheduledAt,
+          type: linkedLive.type
+        });
+      });
+    }
+  }
+
   // Notify scholars
   if (normalizedMode === 'online' && scholarIds.length > 0) {
     await dispatchOnlineSessionReminder(session, 'scheduled');
@@ -431,9 +542,143 @@ router.patch('/:sessionId', asyncRoute(async (req, res) => {
   }
 
   await session.update(updates);
+
+  // Sync changes with linked Live Classroom if present
+  if (session.deliveryMode === 'online' && session.liveSessionId) {
+    const linkedLive = await LiveSession.findByPk(session.liveSessionId, {
+      include: [{ model: LiveSessionParticipant, as: 'participants', required: false }]
+    });
+    if (linkedLive) {
+      const liveUpdates = {};
+      if (updates.title) liveUpdates.title = updates.title;
+      if (updates.goal) liveUpdates.topic = updates.goal;
+      if (updates.scheduledAt !== undefined) liveUpdates.scheduledAt = updates.scheduledAt;
+
+      if ((updates.status === 'Completed' || updates.status === 'Cancelled') && linkedLive.status !== 'ENDED') {
+        liveUpdates.status = 'ENDED';
+        liveUpdates.endedAt = new Date();
+        await LiveSessionParticipant.update(
+          { status: 'LEFT', leftAt: new Date() },
+          { where: { sessionId: linkedLive.id, status: 'JOINED' } }
+        );
+        const io = getLiveIO();
+        if (io) {
+          io.to(`room:live-session:${linkedLive.id}`).emit('live:session-ended', { sessionId: linkedLive.id });
+          (linkedLive.participants || []).forEach((p) => {
+            io.to(`user:${p.scholarId}`).emit('live:session-ended', { sessionId: linkedLive.id });
+          });
+        }
+        clearLiveRoom(linkedLive.id);
+      }
+      if (Object.keys(liveUpdates).length) {
+        await linkedLive.update(liveUpdates);
+      }
+    }
+  }
+
   const reloaded = await MentorshipSession.findByPk(session.id, { include: sessionIncludes() });
   const [serialized] = await serializeSessions([reloaded], req.user);
   res.json(serialized);
+}));
+
+// 3b. Launch or Join Integrated Live Room for an Online Mentorship Session
+router.post('/:sessionId/launch-live', asyncRoute(async (req, res) => {
+  const session = await MentorshipSession.findByPk(req.params.sessionId);
+  if (!session) return fail(res, 404, 'Mentorship session not found.');
+  if (session.deliveryMode !== 'online') {
+    return fail(res, 400, 'Live Classroom is only available for online mentorship sessions.');
+  }
+
+  const staffCaller = isStaff(req.user);
+  if (!staffCaller) {
+    const scholarIds = safeParseJsonArray(session.scholarIdsJson);
+    const cohortIds = safeParseJsonArray(session.cohortIdsJson).map(Number);
+    const account = await User.findByPk(req.user.id, { attributes: ['id', 'cohortId'] });
+    const allowed =
+      scholarIds.includes(req.user.id) ||
+      (account?.cohortId && cohortIds.includes(Number(account.cohortId)));
+    if (!allowed) return fail(res, 403, 'You are not invited to this online mentorship session.');
+  }
+
+  const liveSession = await ensureLinkedLiveSession(session, session.createdById || req.user.id);
+  if (!liveSession) {
+    return fail(res, 500, 'Could not initialize the live classroom room.');
+  }
+
+  // Ensure scholar caller is registered as a participant if invited via cohort
+  if (!staffCaller) {
+    const existingParticipant = (liveSession.participants || []).find((p) => p.scholarId === req.user.id);
+    if (!existingParticipant) {
+      await LiveSessionParticipant.create({
+        sessionId: liveSession.id,
+        scholarId: req.user.id,
+        status: 'INVITED'
+      }).catch(() => null);
+    }
+  }
+
+  // If staff launches an UPCOMING live room, transition it to LIVE immediately and alert scholars
+  if (staffCaller && liveSession.status === 'UPCOMING') {
+    await liveSession.update({ status: 'LIVE', startedAt: new Date() });
+    await LiveSessionParticipant.update(
+      { status: 'INVITED', leftAt: null },
+      { where: { sessionId: liveSession.id, status: 'LEFT' } }
+    );
+
+    const io = getLiveIO();
+    const participants = await LiveSessionParticipant.findAll({
+      where: { sessionId: liveSession.id, status: { [Op.ne]: 'REMOVED' } }
+    });
+
+    if (io) {
+      io.to(`room:live-session:${liveSession.id}`).emit('live:session-status-changed', {
+        sessionId: liveSession.id,
+        status: 'LIVE',
+        startedAt: liveSession.startedAt
+      });
+    }
+
+    await Promise.all(
+      participants.map(async (p) => {
+        const notif = await Notification.create({
+          userId: p.scholarId,
+          title: `Live Class Started: ${session.title}`,
+          message: `${req.user.name || session.mentorName} started the online mentorship live room. Join now!`,
+          link: `#/live/${liveSession.id}`,
+          type: 'live_session'
+        }).catch(() => null);
+
+        if (io) {
+          io.to(`user:${p.scholarId}`).emit('live:session-started', {
+            sessionId: liveSession.id,
+            mentorshipSessionId: session.id,
+            title: session.title,
+            topic: session.goal || '',
+            hostName: req.user.name || session.mentorName,
+            type: liveSession.type
+          });
+          if (notif) {
+            io.to(`user:${p.scholarId}`).emit('notification:new', {
+              id: notif.id,
+              title: notif.title,
+              message: notif.message,
+              link: notif.link,
+              type: 'live_session',
+              sessionId: liveSession.id
+            });
+          }
+        }
+      })
+    );
+  }
+
+  const reloaded = await MentorshipSession.findByPk(session.id, { include: sessionIncludes() });
+  const [serialized] = await serializeSessions([reloaded], req.user);
+  res.json({
+    liveSessionId: liveSession.id,
+    status: liveSession.status,
+    session: serialized
+  });
 }));
 
 // 4. Delete Mentorship Session
@@ -452,7 +697,12 @@ router.delete('/:sessionId', asyncRoute(async (req, res) => {
     ...(session.submissions || []).map((s) => s.storageKey)
   ].filter(Boolean);
 
+  const linkedLiveId = session.liveSessionId;
   await session.destroy();
+  if (linkedLiveId) {
+    clearLiveRoom(linkedLiveId);
+    await LiveSession.destroy({ where: { id: linkedLiveId } }).catch(() => {});
+  }
   await Promise.all(
     keysToDelete.map((key) => fs.unlink(path.join(uploadDir, path.basename(key))).catch(() => {}))
   );
@@ -522,8 +772,22 @@ router.get('/materials/:materialId/download', asyncRoute(async (req, res) => {
   }
 
   const location = path.join(uploadDir, path.basename(material.storageKey));
-  const isInline = req.query.inline === '1' || req.query.inline === 'true';
+  try {
+    await fs.access(location);
+  } catch {
+    return fail(res, 404, 'Uploaded file could not be found on the server.');
+  }
   res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'no-store');
+  if (req.query.format === 'base64') {
+    const buffer = await fs.readFile(location);
+    return res.json({
+      fileName: material.fileName,
+      contentType: material.contentType || 'application/octet-stream',
+      data: buffer.toString('base64')
+    });
+  }
+  const isInline = req.query.inline === '1' || req.query.inline === 'true';
   if (isInline) {
     res.setHeader('Content-Type', material.contentType || 'application/octet-stream');
     res.setHeader('Content-Disposition', `inline; filename="${String(material.fileName).replace(/"/g, '')}"`);
@@ -641,8 +905,22 @@ router.get('/submissions/:submissionId/download', asyncRoute(async (req, res) =>
     return fail(res, 403, 'Access denied.');
   }
   const location = path.join(uploadDir, path.basename(submission.storageKey));
-  const isInline = req.query.inline === '1' || req.query.inline === 'true';
+  try {
+    await fs.access(location);
+  } catch {
+    return fail(res, 404, 'Submitted file could not be found on the server.');
+  }
   res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'no-store');
+  if (req.query.format === 'base64') {
+    const buffer = await fs.readFile(location);
+    return res.json({
+      fileName: submission.fileName,
+      contentType: submission.contentType || 'application/octet-stream',
+      data: buffer.toString('base64')
+    });
+  }
+  const isInline = req.query.inline === '1' || req.query.inline === 'true';
   if (isInline) {
     res.setHeader('Content-Type', submission.contentType || 'application/octet-stream');
     res.setHeader('Content-Disposition', `inline; filename="${String(submission.fileName).replace(/"/g, '')}"`);
