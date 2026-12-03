@@ -1,13 +1,15 @@
 import React, { useState, useEffect } from 'react';
-import { Database, Plus, Edit, BookOpen, Clock, Trash2, Upload, HelpCircle, FileText, Check, X, Wand2 } from 'lucide-react';
+import { Database, Plus, Edit, BookOpen, Clock, Trash2, Upload, HelpCircle, FileText, Check, X, Wand2, ChevronRight } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import QuizBuilder from '../components/QuizBuilder';
 import InteractiveWidgetModal from '../components/InteractiveWidgetModal';
 import BlockBuilder from '../components/BlockBuilder';
 
-export default function CurriculumView({ lessons, onUpdateUser }) {
+export default function CurriculumView({ lessons, onUpdateUser, selectedPillar: controlledPillar, onSelectPillar }) {
   const [isFormOpen, setIsFormOpen] = useState(false);
-  const [selectedPillar, setSelectedPillar] = useState('career');
+  const [localPillar, setLocalPillar] = useState('career');
+  const selectedPillar = controlledPillar || localPillar;
+  const setSelectedPillar = onSelectPillar || setLocalPillar;
   
   // Form fields
   const [id, setId] = useState('');
@@ -295,26 +297,23 @@ export default function CurriculumView({ lessons, onUpdateUser }) {
         </button>
       </div>
 
-      {/* Pillars selection tabs */}
-      <div className="flex flex-wrap gap-2.5 p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200/40 dark:border-slate-800 rounded-2xl">
-        {[
-          { id: 'career', title: 'Career Readiness' },
-          { id: 'entrepreneur', title: 'Entrepreneurship' },
-          { id: 'english', title: 'Professional English' },
-          { id: 'life', title: 'Life Skills' }
-        ].map(p => (
-          <button
-            key={p.id}
-            onClick={() => setSelectedPillar(p.id)}
-            className={`flex-1 min-w-[150px] px-5 py-3 rounded-xl font-bold text-[10px] uppercase tracking-wider transition-all ${
-              selectedPillar === p.id 
-                ? 'bg-blue-900 dark:bg-slate-800 text-white shadow-sm' 
-                : 'text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 hover:text-blue-900 dark:hover:text-white'
-            }`}
-          >
-            {p.title}
-          </button>
-        ))}
+      {/* Active Pillar Breadcrumb (switched via Sidebar Level 2) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-center gap-2 text-xs font-bold min-w-0">
+          <span className="text-slate-500 dark:text-slate-400">Curriculum Ops</span>
+          <ChevronRight size={14} className="text-slate-300 dark:text-slate-600 shrink-0" />
+          <span className="text-blue-900 dark:text-yellow-400">
+            {{
+              career: 'Career Readiness',
+              entrepreneur: 'Entrepreneurship',
+              english: 'Professional English',
+              life: 'Life Skills',
+            }[selectedPillar] || selectedPillar}
+          </span>
+        </div>
+        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+          {activeLessons.length} Unit{activeLessons.length === 1 ? '' : 's'}
+        </span>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-10">

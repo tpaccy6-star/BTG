@@ -2,8 +2,10 @@ import React, { useState } from 'react';
 import { BookOpen, CheckSquare, ChevronRight } from 'lucide-react';
 import { motion } from 'framer-motion';
 
-export default function CatalogView({ currentUser, setCurrentView, lessons, onSelectLesson }) {
-  const [selectedPillar, setSelectedPillar] = useState('entrepreneur');
+export default function CatalogView({ currentUser, setCurrentView, lessons, onSelectLesson, selectedPillar: controlledPillar, onSelectPillar }) {
+  const [localPillar, setLocalPillar] = useState('entrepreneur');
+  const selectedPillar = controlledPillar || localPillar;
+  const setSelectedPillar = onSelectPillar || setLocalPillar;
 
   const submissions = currentUser?.submissions || [];
 
@@ -74,25 +76,19 @@ export default function CatalogView({ currentUser, setCurrentView, lessons, onSe
         <p className="text-slate-500 dark:text-slate-400 font-medium text-sm mt-1">Explore courses, master new skills, and track your progress.</p>
       </div>
 
-      {/* Pillars Navigation Tabs */}
-      <div className="flex flex-wrap gap-2.5 p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200/40 dark:border-slate-800 rounded-2xl">
-        {pillarStats.map((pillar) => {
-          const isSelected = selectedPillar === pillar.id;
-          return (
-            <button
-              key={pillar.id}
-              onClick={() => setSelectedPillar(pillar.id)}
-              className={`flex-1 min-w-[150px] px-5 py-3 rounded-xl font-bold text-[10px] uppercase tracking-wider transition-all duration-300 flex items-center justify-center space-x-2 ${
-                isSelected 
-                  ? 'bg-blue-900 dark:bg-slate-800 text-white shadow-sm' 
-                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 hover:text-blue-900 dark:hover:text-white'
-              }`}
-            >
-              <div className={`w-2 h-2 rounded-full ${pillar.color} ${isSelected ? 'ring-2 ring-white/50' : ''}`} />
-              <span>{pillar.title}</span>
-            </button>
-          );
-        })}
+      {/* Active Pillar Breadcrumb Indicator (switched via Sidebar Level 2) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-center gap-2 text-xs font-bold min-w-0">
+          <span className="text-slate-500 dark:text-slate-400">Learning Catalog</span>
+          <ChevronRight size={14} className="text-slate-300 dark:text-slate-600 shrink-0" />
+          <span className="inline-flex items-center gap-2 text-blue-900 dark:text-yellow-400">
+            <span className={`w-2.5 h-2.5 rounded-full ${activePillar?.color || 'bg-blue-900'}`} />
+            {activePillar?.title}
+          </span>
+        </div>
+        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+          {activePillar?.completed || 0} / {activePillar?.total || 0} Completed
+        </span>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-10">

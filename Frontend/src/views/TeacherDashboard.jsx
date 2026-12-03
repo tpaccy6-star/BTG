@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Users, Megaphone, Loader2 } from 'lucide-react';
+import { Users, Megaphone, Loader2, ArrowRight } from 'lucide-react';
 import { motion } from 'framer-motion';
 
 export default function TeacherDashboard({ currentUser, setCurrentView }) {
@@ -61,8 +61,9 @@ export default function TeacherDashboard({ currentUser, setCurrentView }) {
           </p>
         </div>
         <button
+          type="button"
           onClick={() => { setCurrentView('announcements'); window.location.hash = '#/announcements'; }}
-          className="px-5 py-3 bg-blue-900 hover:bg-blue-800 text-white rounded-xl font-bold shadow-md transition-all flex items-center text-[10px] uppercase tracking-widest"
+          className="rise-btn-primary px-5 py-3 rounded-xl font-bold flex items-center text-[11px] uppercase tracking-widest self-start md:self-auto"
         >
           <Megaphone size={14} className="mr-1.5" /> Global Announcement
         </button>
@@ -102,37 +103,37 @@ export default function TeacherDashboard({ currentUser, setCurrentView }) {
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {cohortList.map(c => (
-                <div key={c.id} className="bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm hover:shadow-md transition-all group">
-                  <div className="flex justify-between items-start mb-6">
-                    <div className="w-10 h-10 rounded-xl bg-slate-50 dark:bg-slate-800 flex items-center justify-center font-bold text-blue-900 dark:text-yellow-400 border border-slate-100 dark:border-slate-700 text-xs">
+                <div key={c.id} className="rise-card-interactive bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-[20px] border border-slate-100 dark:border-slate-800 shadow-sm transition-all group">
+                  <div className="flex justify-between items-start mb-5">
+                    <div className="w-10 h-10 rounded-xl bg-slate-50 dark:bg-slate-800 flex items-center justify-center font-bold text-blue-900 dark:text-yellow-400 border border-slate-200/70 dark:border-slate-700 text-xs tabular-nums">
                       C{c.id}
                     </div>
-                    <span className={`px-2.5 py-1 rounded-full text-[9px] font-bold uppercase tracking-wider ${c.status === 'Excelling' ? 'bg-blue-50 dark:bg-blue-955/40 text-blue-750 dark:text-blue-400' :
-                      c.status === 'Needs Attention' ? 'bg-red-50 dark:bg-red-955/40 text-red-650 dark:text-red-400' : 'bg-slate-50 dark:bg-slate-800 text-slate-550 dark:text-slate-400'
+                    <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${c.status === 'Excelling' ? 'bg-blue-50 dark:bg-blue-955/40 text-blue-750 dark:text-blue-400' :
+                      c.status === 'Needs Attention' ? 'bg-red-50 dark:bg-red-955/40 text-red-650 dark:text-red-400' : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
                       }`}>
                       {c.status || 'Active'}
                     </span>
                   </div>
                   <h4 className="text-base font-bold text-slate-800 dark:text-white mb-1">{c.name}</h4>
                   {c.university && (
-                    <p className="text-[10px] text-blue-900 dark:text-yellow-400 font-bold uppercase tracking-widest mb-1 truncate">
+                    <p className="text-[11px] text-blue-900 dark:text-yellow-400 font-bold uppercase tracking-wider mb-1 truncate">
                       {c.university}
                     </p>
                   )}
                   {c.description && (
-                    <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium mb-2 leading-relaxed">
+                    <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mb-2 leading-relaxed">
                       {c.description}
                     </p>
                   )}
-                  <p className="text-[10px] text-slate-400 dark:text-slate-500 font-bold uppercase tracking-widest mb-6">
+                  <p className="text-[11px] text-slate-400 dark:text-slate-500 font-bold uppercase tracking-wider mb-5 tabular-nums">
                     {c.scholars ?? 0} Scholars (Cross-Campus)
                   </p>
-                  <div className="space-y-3">
-                    <div className="flex justify-between text-[9px] font-bold uppercase tracking-wider">
+                  <div className="space-y-2.5">
+                    <div className="flex justify-between text-[10px] font-bold uppercase tracking-wider">
                       <span className="text-slate-400 dark:text-slate-500">Completion</span>
-                      <span className="text-blue-900 dark:text-yellow-450">{c.progress ?? 0}%</span>
+                      <span className="text-blue-900 dark:text-yellow-400 tabular-nums">{c.progress ?? 0}%</span>
                     </div>
-                    <div className="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                    <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
                       <div
                         className="bg-blue-900 dark:bg-yellow-400 h-full rounded-full transition-all duration-500"
                         style={{ width: `${Math.min(100, Math.max(0, c.progress ?? 0))}%` }}
@@ -157,14 +158,18 @@ export default function TeacherDashboard({ currentUser, setCurrentView }) {
               ].map((tool, idx) => (
                 <button
                   key={idx}
+                  type="button"
                   onClick={() => {
                     setCurrentView(tool.action);
                     window.location.hash = tool.url;
                   }}
-                  className="w-full text-left p-3.5 bg-slate-50 dark:bg-slate-950/20 hover:bg-slate-100 dark:hover:bg-slate-800/40 rounded-2xl border border-slate-100 dark:border-slate-800/60 transition-all flex flex-col group"
+                  className="rise-card-interactive w-full text-left p-4 bg-slate-50 dark:bg-slate-950/20 hover:bg-[#fff0eb] dark:hover:bg-slate-800/60 rounded-2xl border border-slate-200/70 dark:border-slate-800/80 transition-all flex items-center justify-between gap-3 group"
                 >
-                  <span className="text-xs font-black text-blue-900 dark:text-yellow-450 group-hover:underline">{tool.title}</span>
-                  <span className="text-[10px] text-slate-400 dark:text-slate-500 font-semibold mt-0.5">{tool.desc}</span>
+                  <div className="min-w-0">
+                    <span className="block text-xs font-black text-blue-900 dark:text-yellow-400 group-hover:text-[#f74f22] dark:group-hover:text-yellow-300 transition-colors">{tool.title}</span>
+                    <span className="block text-[11px] text-slate-500 dark:text-slate-400 font-semibold mt-0.5">{tool.desc}</span>
+                  </div>
+                  <ArrowRight size={14} className="shrink-0 text-slate-400 group-hover:text-[#f74f22] dark:group-hover:text-yellow-400 transition-transform group-hover:translate-x-0.5" />
                 </button>
               ))}
             </div>

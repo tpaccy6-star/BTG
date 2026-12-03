@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { PlayCircle, MapPin, Zap, BookOpen, Award, Download } from 'lucide-react';
+import { PlayCircle, MapPin, Zap, BookOpen, Award, Download, ArrowRight, Flame } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { Chart as ChartJS, ArcElement, Tooltip, Legend, CategoryScale, LinearScale, BarElement } from 'chart.js';
 import { Doughnut, Bar } from 'react-chartjs-2';
@@ -10,7 +10,7 @@ import html2canvas from 'html2canvas';
 ChartJS.register(ArcElement, Tooltip, Legend, CategoryScale, LinearScale, BarElement);
 
 
-export default function ScholarDashboard({ currentUser, setCurrentView, lessons }) {
+export default function ScholarDashboard({ currentUser, setCurrentView, onSelectPillar, onSelectLesson, lessons }) {
   const [showLevelUpModal, setShowLevelUpModal] = useState(false);
   const [currentLevelState, setCurrentLevelState] = useState(1);
   const [justUnlockedBadge, setJustUnlockedBadge] = useState(null);
@@ -141,30 +141,89 @@ export default function ScholarDashboard({ currentUser, setCurrentView, lessons 
           <p className="text-slate-500 dark:text-slate-400 font-medium text-sm mt-1">You are doing great at {currentUser?.university || 'Scholar Program'}.</p>
         </div>
         <div className="flex space-x-3">
-          <button onClick={() => { setCurrentView('catalog'); window.location.hash = '#/catalog'; }} className="px-4 py-2 bg-blue-900 hover:bg-blue-800 text-white rounded-xl font-bold text-xs shadow-md transition-all flex items-center"><PlayCircle size={14} className="mr-1.5" /> Resume Study</button>
+          <button
+            type="button"
+            onClick={() => { setCurrentView('catalog'); window.location.hash = '#/catalog'; }}
+            className="rise-btn-primary px-4 py-2.5 rounded-xl font-bold text-xs flex items-center"
+          >
+            <PlayCircle size={15} className="mr-1.5" /> Resume Study
+          </button>
+        </div>
+      </div>
+
+      {/* Quick KPI Overview Strip (preserving Rise Her Navy/Gold/Orange palette) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white dark:bg-slate-900 p-5 rounded-[20px] border border-slate-100 dark:border-slate-800 shadow-sm flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Progress</span>
+            <span className="w-2 h-2 rounded-full bg-[#f74f22]" />
+          </div>
+          <p className="text-2xl font-black text-slate-900 dark:text-white tabular-nums">{overallProgress}%</p>
+          <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">{completedCount} of {totalLessons} lessons</p>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900 p-5 rounded-[20px] border border-slate-100 dark:border-slate-800 shadow-sm flex flex-col justify-between gap-2">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Level &amp; XP</span>
+          <p className="text-2xl font-black text-blue-900 dark:text-yellow-400 tabular-nums">Level {actualLevel}</p>
+          <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">{totalXP} XP earned</p>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900 p-5 rounded-[20px] border border-slate-100 dark:border-slate-800 shadow-sm flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Streak</span>
+            <Flame size={14} className="text-[#f74f22]" />
+          </div>
+          <p className="text-2xl font-black text-slate-900 dark:text-white tabular-nums">{streak} {streak === 1 ? 'day' : 'days'}</p>
+          <div className="flex items-center justify-between gap-1 pt-0.5" aria-label="Weekly streak dots">
+            {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, idx) => (
+              <span
+                key={`${d}-${idx}`}
+                className={`w-5 h-5 rounded-full inline-flex items-center justify-center text-[9px] font-black ${
+                  idx < Math.min(7, streak)
+                    ? 'bg-yellow-400 text-blue-950 shadow-sm'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-400'
+                }`}
+              >
+                {d}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900 p-5 rounded-[20px] border border-slate-100 dark:border-slate-800 shadow-sm flex flex-col justify-between gap-2">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Tasks Due</span>
+          <p className="text-2xl font-black text-slate-900 dark:text-white tabular-nums">{dueCount}</p>
+          <button
+            type="button"
+            onClick={() => { setCurrentView('tasks'); window.location.hash = '#/tasks/due'; }}
+            className="rise-link-pill !py-1 !px-2.5 !text-[10px] w-fit group"
+          >
+            <span>Open Tasks</span>
+            <ArrowRight size={11} className="transition-transform group-hover:translate-x-0.5" />
+          </button>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-10">
         <div className="lg:col-span-2 space-y-8">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-bold text-slate-850 dark:text-white tracking-tight">Today's Class</h2>
+            <h2 className="text-lg font-bold text-slate-850 dark:text-white tracking-tight">Today&apos;s Class</h2>
           </div>
           
-          <div className="bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm hover:shadow-md transition-all group relative overflow-hidden">
-            <div className="absolute top-0 right-0 w-32 h-32 bg-yellow-50/50 dark:bg-yellow-950/10 rounded-full -mr-16 -mt-16 group-hover:scale-105 transition-transform"></div>
-            <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <div className="bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-[20px] border border-slate-100 dark:border-slate-800 shadow-sm transition-all relative overflow-hidden">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
               <div>
                 <div className="flex items-center space-x-2 mb-3">
                   <span className="text-[10px] font-bold px-2.5 py-1 bg-yellow-100 dark:bg-yellow-950/40 text-yellow-700 dark:text-yellow-400 rounded-full uppercase tracking-wider">Leadership Workshop</span>
-                  <span className="text-[9px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest flex items-center"><MapPin size={10} className="mr-1" /> Main Hall</span>
+                  <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest flex items-center"><MapPin size={11} className="mr-1" /> Main Hall</span>
                 </div>
-                <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-2">Modern Governance & Ethics</h3>
+                <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-2">Modern Governance &amp; Ethics</h3>
                 <p className="text-slate-500 dark:text-slate-400 font-medium text-xs max-w-md">Learn the core principles of ethical leadership in the 21st century NGO landscape.</p>
               </div>
               <button 
+                type="button"
                 onClick={() => { setCurrentView('catalog'); window.location.hash = '#/catalog'; }}
-                className="flex items-center justify-center space-x-2 bg-blue-900 text-white px-5 py-3.5 rounded-xl font-bold shadow-md hover:bg-blue-800 transition-all text-xs uppercase tracking-wider"
+                className="rise-btn-primary flex items-center justify-center space-x-2 px-5 py-3.5 rounded-xl font-bold text-xs uppercase tracking-wider shrink-0"
               >
                 <BookOpen size={16} />
                 <span>Explore Class</span>
@@ -173,27 +232,46 @@ export default function ScholarDashboard({ currentUser, setCurrentView, lessons 
           </div>
 
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-bold text-slate-850 dark:text-white tracking-tight">Active Missions</h2>
-            <button onClick={() => { setCurrentView('catalog'); window.location.hash = '#/catalog'; }} className="text-blue-600 dark:text-blue-400 font-bold text-xs hover:underline">View Roadmap</button>
+            <h2 className="text-lg font-bold text-slate-850 dark:text-white tracking-tight">Learning Pillars</h2>
+            <button
+              type="button"
+              onClick={() => { setCurrentView('catalog'); window.location.hash = '#/catalog'; }}
+              className="rise-link-pill group"
+            >
+              <span>View Roadmap</span>
+              <ArrowRight size={12} className="transition-transform group-hover:translate-x-0.5" />
+            </button>
           </div>
-          <div className="grid grid-cols-2 gap-4 sm:gap-6">
-            {pillarData.slice(0, 2).map(p => (
-              <div key={p.id} className="bg-white dark:bg-slate-900 p-4 sm:p-8 rounded-[1.5rem] sm:rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm hover:shadow-md transition-all group">
-                <div className={`w-9 h-9 sm:w-12 sm:h-12 rounded-lg sm:rounded-xl flex items-center justify-center mb-4 sm:mb-6 text-white ${p.color} shadow group-hover:rotate-3 transition-transform`}>
-                  <BookOpen className="w-5 h-5 sm:w-6 sm:h-6" />
-                </div>
-                <h4 className="text-xs sm:text-base font-bold text-slate-800 dark:text-white mb-1.5 sm:mb-2 leading-tight">{p.title}</h4>
-                <div className="space-y-3 sm:space-y-4">
-                  <div className="flex justify-between text-[8px] sm:text-[9px] font-bold tracking-wider uppercase">
-                    <span className="text-slate-400 dark:text-slate-550">Progression</span>
-                    <span className="text-blue-900 dark:text-yellow-400">{p.progress}%</span>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
+            {pillarData.map(p => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => {
+                  if (onSelectPillar) onSelectPillar(p.id);
+                  setCurrentView('catalog');
+                  window.location.hash = `#/catalog/${p.id}`;
+                }}
+                className="rise-card-interactive text-left bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-[20px] border border-slate-100 dark:border-slate-800 shadow-sm transition-all group"
+              >
+                <div className="flex items-center justify-between mb-4">
+                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-white ${p.color} shadow group-hover:rotate-3 transition-transform`}>
+                    <BookOpen size={18} />
                   </div>
-                  <div className="w-full h-1.5 sm:h-2 bg-slate-50 dark:bg-slate-800 rounded-full overflow-hidden border border-slate-100 dark:border-slate-800">
-                    <div className={`h-full ${p.color} rounded-full`} style={{ width: `${p.progress}%` }} />
-                  </div>
-                  <p className="text-[8px] sm:text-[9px] text-slate-400 dark:text-slate-500 font-bold uppercase tracking-wider">{p.completed} / {p.total} Modules</p>
+                  <ArrowRight size={15} className="text-slate-400 group-hover:text-[#f74f22] dark:group-hover:text-yellow-400 transition-transform group-hover:translate-x-0.5" />
                 </div>
-              </div>
+                <h4 className="text-sm sm:text-base font-bold text-slate-800 dark:text-white mb-2 leading-tight">{p.title}</h4>
+                <div className="space-y-2.5">
+                  <div className="flex justify-between text-[10px] font-bold tracking-wider uppercase">
+                    <span className="text-slate-400 dark:text-slate-500">Progression</span>
+                    <span className="text-blue-900 dark:text-yellow-400 tabular-nums">{p.progress}%</span>
+                  </div>
+                  <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden border border-slate-100 dark:border-slate-800">
+                    <div className={`h-full ${p.color} rounded-full transition-all duration-500`} style={{ width: `${p.progress}%` }} />
+                  </div>
+                  <p className="text-[10px] text-slate-400 dark:text-slate-500 font-bold uppercase tracking-wider tabular-nums">{p.completed} / {p.total} Modules</p>
+                </div>
+              </button>
             ))}
           </div>
           <div className="bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm hover:shadow-md transition-all mt-6">
@@ -324,9 +402,10 @@ export default function ScholarDashboard({ currentUser, setCurrentView, lessons 
             <button
               type="button"
               onClick={() => { setCurrentView('academic-results'); window.location.hash = '#/academic-results'; }}
-              className="w-full flex items-center justify-center space-x-2 bg-blue-900 hover:bg-blue-800 text-white font-bold py-2.5 rounded-xl transition-all text-xs"
+              className="rise-link-pill w-full py-2.5 justify-center group"
             >
-              <span>Enter / View My Marks →</span>
+              <span>Enter / View My Marks</span>
+              <ArrowRight size={13} className="transition-transform group-hover:translate-x-0.5" />
             </button>
           </div>
 
@@ -360,10 +439,12 @@ export default function ScholarDashboard({ currentUser, setCurrentView, lessons 
             </div>
 
             <button
+              type="button"
               onClick={() => { setCurrentView('assistance'); window.location.hash = '#/assistance'; }}
-              className="w-full flex items-center justify-center space-x-2 bg-slate-100 hover:bg-blue-50 hover:text-blue-900 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold py-2.5 rounded-xl transition-all text-xs"
+              className="rise-link-pill w-full py-2.5 justify-center group"
             >
-              <span>View Full Financial Ledger →</span>
+              <span>View Full Financial Ledger</span>
+              <ArrowRight size={13} className="transition-transform group-hover:translate-x-0.5" />
             </button>
           </div>
 
@@ -374,7 +455,13 @@ export default function ScholarDashboard({ currentUser, setCurrentView, lessons 
             <div className="relative z-10">
               <h4 className="text-lg font-bold mb-2">Mentor Chat</h4>
               <p className="text-blue-200 dark:text-slate-300 text-xs mb-6 font-medium leading-relaxed">Need help with your current lessons? Sarah is online and ready to help.</p>
-              <button onClick={() => { setCurrentView('chat'); window.location.hash = '#/chat'; }} className="px-5 py-2.5 bg-yellow-400 hover:bg-yellow-350 text-blue-950 font-bold rounded-xl shadow transition-all text-[10px] uppercase tracking-widest">Message Sarah</button>
+              <button
+                type="button"
+                onClick={() => { setCurrentView('chat'); window.location.hash = '#/chat'; }}
+                className="rise-btn-gold px-5 py-2.5 font-bold rounded-xl text-[11px] uppercase tracking-widest"
+              >
+                Message Sarah
+              </button>
             </div>
           </div>
         </div>

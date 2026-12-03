@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { FileText, BookOpen, Download, CheckCircle2, AlertCircle, Edit, Save } from 'lucide-react';
+import { FileText, BookOpen, Download, CheckCircle2, AlertCircle, Edit, Save, ChevronRight } from 'lucide-react';
 import { motion } from 'framer-motion';
 
-export default function TasksView({ currentUser, userRole, lessons, onUpdateUser }) {
-  const [activeTaskTab, setActiveTaskTab] = useState('due');
+export default function TasksView({ currentUser, userRole, lessons, onUpdateUser, activeTaskTab: controlledTab, onSelectTaskTab }) {
+  const [localTaskTab, setLocalTaskTab] = useState('due');
+  const activeTaskTab = controlledTab || localTaskTab;
+  const setActiveTaskTab = onSelectTaskTab || setLocalTaskTab;
   const [submissionsList, setSubmissionsList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [gradingScore, setGradingScore] = useState('');
@@ -107,28 +109,13 @@ export default function TasksView({ currentUser, userRole, lessons, onUpdateUser
             <h1 className="text-4xl font-black text-blue-955 dark:text-white tracking-tight">Academic Tasks</h1>
             <p className="text-slate-500 dark:text-slate-400 font-medium text-lg mt-1">Submit assignments, take assessments, and review feedback.</p>
           </div>
-          {/* Tab Selection */}
-          <div className="flex bg-slate-100 dark:bg-slate-900 p-1.5 rounded-2xl border border-slate-200/50 dark:border-slate-800 self-start md:self-auto">
-            <button
-              onClick={() => setActiveTaskTab('due')}
-              className={`px-6 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider transition-all ${
-                activeTaskTab === 'due' 
-                  ? 'bg-blue-900 dark:bg-slate-800 text-white shadow-md' 
-                  : 'text-slate-500 dark:text-slate-400 hover:text-blue-900 dark:hover:text-white'
-              }`}
-            >
-              Due Tasks
-            </button>
-            <button
-              onClick={() => setActiveTaskTab('completed')}
-              className={`px-6 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider transition-all ${
-                activeTaskTab === 'completed' 
-                  ? 'bg-blue-900 dark:bg-slate-800 text-white shadow-md' 
-                  : 'text-slate-500 dark:text-slate-400 hover:text-blue-900 dark:hover:text-white'
-              }`}
-            >
-              Completed
-            </button>
+          {/* Active Section Indicator (switched via Sidebar Level 2) */}
+          <div className="inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold dark:border-slate-800 dark:bg-slate-900 self-start md:self-auto shadow-sm">
+            <span className="text-slate-500 dark:text-slate-400">Tasks</span>
+            <ChevronRight size={14} className="text-slate-300 dark:text-slate-600" />
+            <span className="text-blue-900 dark:text-yellow-400">
+              {activeTaskTab === 'due' ? 'Due Tasks' : 'Completed & Graded'}
+            </span>
           </div>
         </div>
 

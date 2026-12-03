@@ -2,11 +2,11 @@ import React, { useState } from 'react';
 import { 
   GraduationCap, Users, Award, Shield, Flame, 
   Lock, Mail, AlertCircle, Sparkles,
-  Eye, EyeOff
+  Eye, EyeOff, Sun, Moon
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
-export default function LoginPage({ onLoginSuccess }) {
+export default function LoginPage({ onLoginSuccess, isDarkMode = false, setIsDarkMode }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -132,17 +132,31 @@ export default function LoginPage({ onLoginSuccess }) {
   };
 
   return (
-    <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4 lg:p-10 relative overflow-hidden font-sans selection:bg-yellow-400 selection:text-blue-950">
+    <div className={`min-h-screen flex items-center justify-center p-4 lg:p-10 relative overflow-hidden font-sans selection:bg-yellow-400 selection:text-blue-950 transition-colors duration-200 ${
+      isDarkMode ? 'dark bg-[#111a28] text-slate-100' : 'bg-[#f7f7f7] text-[#232323]'
+    }`}>
       
+      {setIsDarkMode && (
+        <button
+          type="button"
+          onClick={() => setIsDarkMode(!isDarkMode)}
+          aria-label={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+          title={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+          className="rise-link-pill fixed top-4 right-4 z-30 !p-2.5 !rounded-full shadow-md"
+        >
+          {isDarkMode ? <Sun size={16} /> : <Moon size={16} />}
+        </button>
+      )}
+
       {/* Decorative background glow circles */}
       <div className="absolute top-[-20%] left-[-20%] w-[600px] h-[600px] bg-blue-900/10 rounded-full blur-[150px] pointer-events-none"></div>
       <div className="absolute bottom-[-20%] right-[-20%] w-[600px] h-[600px] bg-yellow-400/5 rounded-full blur-[150px] pointer-events-none"></div>
 
       {/* Main card */}
-      <div className="relative w-full max-w-[960px] min-h-[580px] bg-white rounded-[2.5rem] shadow-[0_20px_60px_rgba(15,23,42,0.08)] border border-slate-100/50 flex flex-col md:flex-row overflow-hidden z-10">
+      <div className="relative w-full max-w-[960px] min-h-[580px] bg-white dark:bg-[#18263a] rounded-[2rem] shadow-[0_20px_60px_rgba(26,54,95,0.12)] border border-slate-200/80 dark:border-[#2c405b] flex flex-col md:flex-row overflow-hidden z-10">
         
         {/* Left Side: Colored decorative panel with curve divider */}
-        <div className="relative w-full md:w-[42%] bg-gradient-to-br from-blue-900 via-blue-950 to-slate-900 text-white p-8 sm:p-10 flex flex-col justify-between items-center text-center overflow-hidden shrink-0">
+        <div className="relative w-full md:w-[42%] bg-gradient-to-br from-[#1a365f] via-[#10284b] to-[#000320] text-white p-8 sm:p-10 flex flex-col justify-between items-center text-center overflow-hidden shrink-0">
           
           {/* Subtle concentric circles in bg */}
           <div className="absolute top-[-50px] left-[-50px] w-40 h-40 bg-white/5 rounded-full pointer-events-none"></div>
@@ -150,7 +164,7 @@ export default function LoginPage({ onLoginSuccess }) {
 
           {/* Vertical Wave divider - visible on desktop */}
           <svg 
-            className="absolute top-0 right-[-1px] h-full w-16 text-white fill-current pointer-events-none hidden md:block" 
+            className="absolute top-0 right-[-1px] h-full w-16 text-white dark:text-[#18263a] fill-current pointer-events-none hidden md:block" 
             viewBox="0 0 100 100" 
             preserveAspectRatio="none"
           >
@@ -159,7 +173,7 @@ export default function LoginPage({ onLoginSuccess }) {
 
           {/* Horizontal Wave divider - visible on mobile */}
           <svg 
-            className="absolute bottom-[-1px] left-0 w-full h-8 text-white fill-current pointer-events-none md:hidden" 
+            className="absolute bottom-[-1px] left-0 w-full h-8 text-white dark:text-[#18263a] fill-current pointer-events-none md:hidden" 
             viewBox="0 0 100 100" 
             preserveAspectRatio="none"
           >
@@ -201,7 +215,7 @@ export default function LoginPage({ onLoginSuccess }) {
         </div>
 
         {/* Right Side: Form / Presets panel */}
-        <div className="w-full md:w-[58%] bg-white p-8 sm:p-12 flex flex-col justify-center relative min-h-[400px]">
+        <div className="w-full md:w-[58%] bg-white dark:bg-[#18263a] p-6 sm:p-12 flex flex-col justify-center relative min-h-[400px]">
           <AnimatePresence mode="wait">
             {showForgotPassword ? (
               <motion.div
@@ -360,12 +374,12 @@ export default function LoginPage({ onLoginSuccess }) {
                 className="space-y-6"
               >
                 <div>
-                  <h2 className="text-3xl font-black text-blue-900 tracking-tight">Welcome to Rise Her</h2>
-                  <p className="text-xs text-slate-400 font-semibold mt-1">Generation Rise Foundation Scholar Portal</p>
+                  <h2 className="text-3xl font-black text-blue-900 dark:text-white tracking-tight">Welcome to Rise Her</h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 font-semibold mt-1">Generation Rise Foundation Scholar Portal</p>
                 </div>
 
                 {error && (
-                  <div className="bg-red-50 text-red-650 border border-red-100 rounded-2xl p-4 text-xs font-bold text-center flex items-center justify-center space-x-2 animate-shake">
+                  <div className="bg-red-50 dark:bg-red-950/30 text-red-650 dark:text-red-300 border border-red-100 dark:border-red-900/40 rounded-2xl p-4 text-xs font-bold text-center flex items-center justify-center space-x-2 animate-shake">
                     <AlertCircle size={14} className="shrink-0" />
                     <span>{error}</span>
                   </div>
@@ -373,7 +387,7 @@ export default function LoginPage({ onLoginSuccess }) {
 
                 <form onSubmit={handleSubmit} className="space-y-4">
                   <div className="space-y-1.5">
-                    <label className="text-[9px] font-bold text-slate-400 uppercase tracking-widest block ml-2">Email Address</label>
+                    <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest block ml-2">Email Address</label>
                     <div className="relative">
                       <input 
                         type="email" 
@@ -381,15 +395,15 @@ export default function LoginPage({ onLoginSuccess }) {
                         placeholder="scholar@generationrise.org"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        className="w-full pl-11 pr-5 py-3.5 bg-slate-50 border border-transparent hover:border-slate-200/80 focus:border-blue-900 focus:bg-white rounded-full text-xs font-semibold focus:outline-none transition-all text-slate-808"
+                        className="w-full pl-11 pr-5 py-3.5 bg-slate-50 dark:bg-[#20324a] border border-slate-200/70 dark:border-[#2c405b] hover:border-slate-300 focus:border-blue-900 dark:focus:border-yellow-400 focus:bg-white dark:focus:bg-[#18263a] rounded-full text-xs font-semibold focus:outline-none transition-all text-slate-900 dark:text-white"
                       />
                       <Mail size={14} className="absolute left-4 top-4 text-slate-400" />
                     </div>
                   </div>
 
                   <div className="space-y-1.5">
-                    <div className="flex justify-between items-center ml-2">
-                      <label className="text-[9px] font-bold text-slate-400 uppercase tracking-widest block">Password</label>
+                    <div className="flex justify-between items-center ml-2 gap-2">
+                      <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest block">Password</label>
                       <button 
                         type="button" 
                         onClick={() => {
@@ -398,7 +412,7 @@ export default function LoginPage({ onLoginSuccess }) {
                           setForgotEmail(email);
                           setError('');
                         }}
-                        className="text-[9px] font-bold text-blue-900 hover:underline tracking-wide"
+                        className="rise-link-pill !py-1 !px-2.5 !text-[10px]"
                       >
                         Forgot your password?
                       </button>
@@ -410,13 +424,13 @@ export default function LoginPage({ onLoginSuccess }) {
                         placeholder="••••••••"
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        className="w-full pl-11 pr-12 py-3.5 bg-slate-50 border border-transparent hover:border-slate-200/80 focus:border-blue-900 focus:bg-white rounded-full text-xs font-semibold focus:outline-none transition-all text-slate-800"
+                        className="w-full pl-11 pr-12 py-3.5 bg-slate-50 dark:bg-[#20324a] border border-slate-200/70 dark:border-[#2c405b] hover:border-slate-300 focus:border-blue-900 dark:focus:border-yellow-400 focus:bg-white dark:focus:bg-[#18263a] rounded-full text-xs font-semibold focus:outline-none transition-all text-slate-900 dark:text-white"
                       />
                       <Lock size={14} className="absolute left-4 top-4 text-slate-400" />
                       <button
                         type="button"
                         onClick={() => setShowPassword(!showPassword)}
-                        className="absolute right-4 top-4 text-slate-400 hover:text-slate-600 focus:outline-none"
+                        className="absolute right-4 top-4 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 focus:outline-none"
                       >
                         {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}
                       </button>
@@ -427,7 +441,7 @@ export default function LoginPage({ onLoginSuccess }) {
                     <button
                       type="submit"
                       disabled={isLoading}
-                      className="w-full sm:w-auto px-12 py-3.5 bg-yellow-400 hover:bg-yellow-350 text-blue-955 font-black rounded-full text-xs uppercase tracking-widest shadow-md transition-all active:scale-98 disabled:opacity-50"
+                      className="rise-btn-gold w-full sm:w-auto px-12 py-3.5 font-black rounded-full text-xs uppercase tracking-widest disabled:opacity-50"
                     >
                       {isLoading ? 'Verifying Identity...' : 'Log In'}
                     </button>
@@ -444,24 +458,24 @@ export default function LoginPage({ onLoginSuccess }) {
                 className="space-y-6"
               >
                 <div>
-                  <h2 className="text-2xl sm:text-3xl font-black text-blue-900 tracking-tight capitalize">
+                  <h2 className="text-2xl sm:text-3xl font-black text-blue-900 dark:text-white tracking-tight capitalize">
                     Developer Presets
                   </h2>
                   <p className="text-xs text-slate-400 font-semibold mt-1">Select a profile to instantly auto-fill credentials and enter the portal.</p>
                 </div>
 
                 {error && (
-                  <div className="bg-red-50 text-red-650 border border-red-100 rounded-2xl p-4 text-xs font-bold text-center">
+                  <div className="bg-red-50 dark:bg-red-950/30 text-red-650 dark:text-red-300 border border-red-100 dark:border-red-900/40 rounded-2xl p-4 text-xs font-bold text-center">
                     {error}
                   </div>
                 )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {[
-                    { r: 'scholar', l: 'Scholar Account', email: 'scholar@generationrise.org', i: GraduationCap, color: 'text-blue-900 hover:border-blue-500 hover:bg-blue-50/25' },
-                    { r: 'mentor', l: 'Mentor Account', email: 'mentor@generationrise.org', i: Users, color: 'text-emerald-700 hover:border-emerald-500 hover:bg-emerald-50/25' },
-                    { r: 'teacher', l: 'Teacher Account', email: 'teacher@generationrise.org', i: Award, color: 'text-orange-700 hover:border-orange-500 hover:bg-orange-50/25' },
-                    { r: 'admin', l: 'Admin Account', email: 'admin@generationrise.org', i: Shield, color: 'text-purple-700 hover:border-purple-500 hover:bg-purple-50/25' }
+                    { r: 'scholar', l: 'Scholar Account', email: 'scholar@generationrise.org', i: GraduationCap, color: 'text-blue-900 dark:text-yellow-400 hover:border-blue-500 hover:bg-blue-50/25 dark:hover:bg-[#20324a]' },
+                    { r: 'mentor', l: 'Mentor Account', email: 'mentor@generationrise.org', i: Users, color: 'text-emerald-700 dark:text-emerald-400 hover:border-emerald-500 hover:bg-emerald-50/25 dark:hover:bg-[#20324a]' },
+                    { r: 'teacher', l: 'Teacher Account', email: 'teacher@generationrise.org', i: Award, color: 'text-orange-700 dark:text-orange-400 hover:border-orange-500 hover:bg-orange-50/25 dark:hover:bg-[#20324a]' },
+                    { r: 'admin', l: 'Admin Account', email: 'admin@generationrise.org', i: Shield, color: 'text-purple-700 dark:text-purple-400 hover:border-purple-500 hover:bg-purple-50/25 dark:hover:bg-[#20324a]' }
                   ].map(preset => {
                     const PresetIcon = preset.i;
                     const isSelected = email === preset.email;
@@ -470,17 +484,17 @@ export default function LoginPage({ onLoginSuccess }) {
                         key={preset.r}
                         type="button"
                         onClick={() => handlePresetSelect(preset.email)}
-                        className={`flex flex-col p-4 bg-slate-50 border transition-all text-left cursor-pointer active:scale-98 ${preset.color} ${
+                        className={`rise-card-interactive flex flex-col p-4 rounded-2xl bg-slate-50 dark:bg-[#20324a] border transition-all text-left cursor-pointer active:scale-98 ${preset.color} ${
                           isSelected 
                             ? 'ring-2 ring-yellow-400 border-yellow-500 scale-[1.02] bg-yellow-50/20 shadow-md' 
-                            : 'border-transparent'
+                            : 'border-slate-200/70 dark:border-[#2c405b]'
                         }`}
                       >
                         <div className="flex items-center space-x-2.5 mb-1.5">
-                          <div className="p-1.5 rounded-lg bg-white shadow-sm border border-slate-100">
+                          <div className="p-1.5 rounded-lg bg-white dark:bg-[#18263a] shadow-sm border border-slate-100 dark:border-[#2c405b]">
                             <PresetIcon size={16} />
                           </div>
-                          <span className="font-bold text-xs text-slate-800">{preset.l}</span>
+                          <span className="font-bold text-xs text-slate-800 dark:text-white">{preset.l}</span>
                         </div>
                         <span className="text-[10px] text-slate-400 font-medium overflow-hidden text-ellipsis whitespace-nowrap block w-full">
                           {preset.email}

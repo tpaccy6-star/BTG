@@ -198,7 +198,7 @@ export default function NotificationBell({ setCurrentView, isDarkMode }) {
                 <button
                   type="button"
                   onClick={handleMarkAllRead}
-                  className="inline-flex shrink-0 items-center space-x-1 text-[10px] font-bold text-blue-900 dark:text-yellow-400 hover:underline cursor-pointer"
+                  className="rise-link-pill !py-1 !px-2.5 !text-[10px] shrink-0"
                 >
                   <CheckCheck size={12} />
                   <span>Mark all read</span>
@@ -281,10 +281,10 @@ export default function NotificationBell({ setCurrentView, isDarkMode }) {
                     window.location.hash = '#/announcements';
                   }
                 }}
-                className="w-full py-1.5 px-3 rounded-xl text-[11px] font-bold text-blue-900 dark:text-yellow-400 hover:bg-white dark:hover:bg-slate-800 transition-colors inline-flex items-center justify-center space-x-1.5 cursor-pointer"
+                className="rise-link-pill w-full !py-2"
               >
                 <span className="truncate">View All Broadcasts & Announcements</span>
-                <ExternalLink size={11} className="shrink-0" />
+                <ExternalLink size={12} className="shrink-0" />
               </button>
             </div>
           </motion.div>

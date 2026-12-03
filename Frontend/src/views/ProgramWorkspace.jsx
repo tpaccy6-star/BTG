@@ -8,9 +8,11 @@ import {
 } from '../utils/pdfExports';
 import {
   ArrowDownToLine,
+  ArrowLeft,
   BookOpen,
   Check,
   CheckCircle2,
+  ChevronRight,
   ClipboardList,
   Eye,
   FileText,
@@ -156,8 +158,8 @@ function ScholarSelect({ name, label, value, scholars, exclude, allowAll, onChan
   );
 }
 
-export default function ProgramWorkspace({ currentView, setCurrentView, userRole, currentUser = null }) {
-  const availableViews = views;
+export default function ProgramWorkspace({ currentView, setCurrentView, userRole, currentUser = null, onOpenSidebarLevels = null }) {
+  const availableViews = userRole === 'mentor' ? views.filter((v) => v.id !== 'assistance') : views;
   const activeView = availableViews.some((view) => view.id === currentView) ? currentView : 'programs';
   const isScholar = userRole === 'scholar' || userRole === 'beneficiary';
   const isStaff = ['mentor', 'teacher', 'admin', 'staff'].includes(userRole);
@@ -488,14 +490,44 @@ export default function ProgramWorkspace({ currentView, setCurrentView, userRole
         </div>
       </div>
 
-      <nav aria-label="Program features" className="mb-5 grid grid-cols-2 gap-1.5 rounded-2xl border border-slate-200 bg-white p-1.5 dark:border-slate-800 dark:bg-slate-900 sm:mb-6 sm:grid-cols-3 sm:gap-2 sm:p-2 lg:grid-cols-6">
-        {availableViews.map(({ id, label, icon: Icon }) => (
-          <button key={id} type="button" onClick={() => navigate(id)} aria-current={activeView === id ? 'page' : undefined}
-            className={`flex min-w-0 items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-xs font-bold transition sm:gap-2 sm:py-3 sm:text-sm ${activeView === id ? 'bg-blue-900 text-white shadow-sm' : 'text-slate-600 hover:bg-blue-50 hover:text-blue-900 dark:text-slate-300 dark:hover:bg-slate-800'
-              }`}>
-            <Icon size={16} className="shrink-0" /> <span className="truncate">{label}</span>
+      {/* Breadcrumb bar replacing horizontal tabs — switched via Sidebar Level 2 */}
+      <nav aria-label="Program breadcrumb" className="mb-5 sm:mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-center gap-2 text-xs font-bold min-w-0">
+          <button
+            type="button"
+            onClick={() => navigate('programs')}
+            className="text-slate-500 hover:text-blue-900 dark:text-slate-400 dark:hover:text-yellow-400 transition-colors"
+          >
+            Program Suite
           </button>
-        ))}
+          <ChevronRight size={14} className="text-slate-300 dark:text-slate-600 shrink-0" />
+          <span className="text-blue-900 dark:text-yellow-400 truncate">
+            {availableViews.find((v) => v.id === activeView)?.label || 'Overview'}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {activeView !== 'programs' && (
+            <button
+              type="button"
+              onClick={() => navigate('programs')}
+              className="rise-link-pill"
+            >
+              <ArrowLeft size={13} />
+              <span>Overview</span>
+            </button>
+          )}
+          {onOpenSidebarLevels && (
+            <button
+              type="button"
+              onClick={onOpenSidebarLevels}
+              className="rise-link-pill"
+            >
+              <span>All Sections</span>
+              <ChevronRight size={13} />
+            </button>
+          )}
+        </div>
       </nav>
 
       {error && <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">{error}</div>}

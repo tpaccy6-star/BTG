@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bell, PanelLeftClose, PanelLeftOpen, User, Settings, LogOut, Sun, Moon } from 'lucide-react';
+import { Bell, PanelLeftClose, PanelLeftOpen, User, Settings, LogOut, Sun, Moon, Menu } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import NotificationBell from './NotificationBell';
 
@@ -9,6 +9,7 @@ export default function Header({
   currentView,
   isDesktopSidebarOpen, 
   toggleDesktopSidebar, 
+  onOpenMobileMenu,
   setCurrentView, 
   onLogout,
   isDarkMode,
@@ -48,40 +49,54 @@ export default function Header({
       isDarkMode ? 'dark' : ''
     }`}>
       <div className="flex min-w-0 flex-1 items-center">
-        {/* Desktop Toggle */}
+        {/* Desktop Sidebar Expand/Collapse Toggle */}
         <button 
+          type="button"
           onClick={toggleDesktopSidebar}
-          className={`rise-header-toggle mr-4 p-2 rounded-lg transition-colors shrink-0 ${
-            userRole === 'mentor' ? 'hidden' : 'hidden lg:block'
-          }`}
+          aria-label={isDesktopSidebarOpen ? 'Collapse navigation sidebar' : 'Expand navigation sidebar'}
+          title={isDesktopSidebarOpen ? 'Collapse Sidebar' : 'Enlarge Sidebar (Show Indented Levels)'}
+          className="rise-header-toggle hidden lg:inline-flex items-center justify-center mr-3 p-2 rounded-xl border border-transparent hover:border-slate-200 dark:hover:border-slate-700 transition-colors shrink-0"
         >
           {isDesktopSidebarOpen ? <PanelLeftClose size={20} /> : <PanelLeftOpen size={20} />}
         </button>
-        <div className={`flex min-w-0 items-center space-x-2 ${
-          userRole === 'mentor' ? '' : 'lg:hidden'
-        }`}>
+
+        {/* Mobile Drawer Trigger + Brand */}
+        <div className="flex lg:hidden min-w-0 items-center gap-2">
+          {onOpenMobileMenu && (
+            <button
+              type="button"
+              onClick={onOpenMobileMenu}
+              aria-label="Open navigation menu"
+              className="rise-header-toggle p-2 rounded-xl border border-slate-200 dark:border-slate-700 shrink-0"
+            >
+              <Menu size={18} />
+            </button>
+          )}
           <div className="rise-brand-mark flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl border p-1.5 shrink-0">
             <img src="/rise-logo.png" alt="Rise Her" className="h-full w-full object-contain logo-sharp shrink-0" />
           </div>
           <div className="min-w-0 leading-tight">
-            <h1 className="truncate font-display font-bold text-sm text-blue-900">Rise Her</h1>
-            <span className="block truncate text-[9px] font-bold uppercase tracking-wider text-slate-500">Generation Rise Foundation</span>
+            <h1 className="truncate font-display font-bold text-sm text-blue-900 dark:text-white">Rise Her</h1>
+            <span className="block truncate text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Generation Rise</span>
           </div>
         </div>
-        <div className="hidden lg:flex ml-2 items-center gap-2 text-[11px]">
-          <span className="text-slate-500">Workspace</span>
-          <span className="text-slate-300">/</span>
-          <span className="font-bold text-slate-800">{viewLabel}</span>
+
+        <div className="hidden lg:flex ml-1 items-center gap-2 text-xs">
+          <span className="font-medium text-slate-500 dark:text-slate-400">Workspace</span>
+          <span className="text-slate-300 dark:text-slate-600">/</span>
+          <span className="font-bold text-slate-800 dark:text-slate-100">{viewLabel}</span>
         </div>
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
         {/* Theme Toggle */}
         <button 
+          type="button"
           onClick={() => setIsDarkMode(!isDarkMode)}
           className={`rise-header-toggle p-2 rounded-lg transition-colors ${
             userRole === 'mentor' ? '' : ''
           }`}
+          aria-label={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
           title={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
         >
           {isDarkMode ? <Sun size={20} /> : <Moon size={20} />}

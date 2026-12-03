@@ -38,25 +38,25 @@ export default function Footer({ isDarkMode, setCurrentView }) {
           </div>
 
           {/* Right Side: Quick Links */}
-          <div className="flex items-center space-x-6 font-semibold">
+          <div className="flex items-center gap-2 font-semibold">
             <button
               type="button"
               onClick={() => handleOpen('support')} 
-              className="rise-footer-link transition-colors cursor-pointer hover:text-blue-900 dark:hover:text-yellow-400"
+              className="rise-link-pill !py-1.5 !px-3"
             >
               Support
             </button>
             <button
               type="button"
               onClick={() => handleOpen('privacy')} 
-              className="rise-footer-link transition-colors cursor-pointer hover:text-blue-900 dark:hover:text-yellow-400"
+              className="rise-link-pill !py-1.5 !px-3"
             >
               Privacy Policy
             </button>
             <button
               type="button"
               onClick={() => handleOpen('terms')} 
-              className="rise-footer-link transition-colors cursor-pointer hover:text-blue-900 dark:hover:text-yellow-400"
+              className="rise-link-pill !py-1.5 !px-3"
             >
               Terms of Service
             </button>

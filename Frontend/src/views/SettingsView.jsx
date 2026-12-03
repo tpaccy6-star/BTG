@@ -2,14 +2,16 @@ import React, { useState, useEffect } from 'react';
 import { 
   Database, Shield, RefreshCcw, Check, AlertTriangle, Users, BookOpen, 
   Megaphone, Trash2, Edit2, Plus, X, Lock, CheckCircle2, FileText, Bell, 
-  Globe, Activity, User, Save, ListTodo, Upload
+  Globe, Activity, User, Save, ListTodo, Upload, ChevronRight
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import ConfirmModal from '../components/ConfirmModal';
 
-export default function SettingsView({ currentUser, userRole, onLogout, onUpdateUser }) {
+export default function SettingsView({ currentUser, userRole, onLogout, onUpdateUser, activeTab: controlledTab, onSelectTab }) {
   // Global States
-  const [activeTab, setActiveTab] = useState('general'); // 'general', 'users', 'lessons', 'announcements', 'submissions'
+  const [localTab, setLocalTab] = useState('general'); // 'general', 'users', 'lessons', 'announcements', 'submissions'
+  const activeTab = controlledTab || localTab;
+  const setActiveTab = onSelectTab || setLocalTab;
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -807,15 +809,14 @@ export default function SettingsView({ currentUser, userRole, onLogout, onUpdate
 
   // --- Render Admin View (with tabs & CRUDs) ---
   return (
-    <>
-    <ConfirmModal 
-      isOpen={confirmModalConfig.isOpen}
-      title={confirmModalConfig.title}
-      message={confirmModalConfig.message}
-      onConfirm={confirmModalConfig.onConfirm}
-      onClose={() => setConfirmModalConfig({ ...confirmModalConfig, isOpen: false })}
-    />
     <motion.div initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-8">
+      <ConfirmModal 
+        isOpen={confirmModalConfig.isOpen}
+        title={confirmModalConfig.title}
+        message={confirmModalConfig.message}
+        onConfirm={confirmModalConfig.onConfirm}
+        onClose={() => setConfirmModalConfig({ ...confirmModalConfig, isOpen: false })}
+      />
       {/* Admin Title & Info */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -827,32 +828,24 @@ export default function SettingsView({ currentUser, userRole, onLogout, onUpdate
         </div>
       </div>
 
-      {/* Admin Tabs */}
-      <div className="flex flex-wrap gap-2.5 p-1 bg-slate-100 dark:bg-slate-900 rounded-2xl border border-slate-200/40 dark:border-slate-800">
-        {[
-          { id: 'general', title: 'System Parameters', icon: Database },
-          { id: 'users', title: 'Users CRUD', icon: Users },
-          { id: 'lessons', title: 'Curriculum CRUD', icon: BookOpen },
-          { id: 'announcements', title: 'Broadcasts CRUD', icon: Megaphone },
-          { id: 'submissions', title: 'Submissions CRUD', icon: FileText }
-        ].map(tab => {
-          const isSelected = activeTab === tab.id;
-          const TabIcon = tab.icon;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`flex-1 min-w-[140px] px-4 py-3 rounded-xl font-bold text-[10px] uppercase tracking-wider transition-all duration-200 flex items-center justify-center space-x-2 ${
-                isSelected 
-                  ? 'bg-blue-900 dark:bg-slate-800 text-white shadow-sm' 
-                  : 'text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800'
-              }`}
-            >
-              <TabIcon size={12} />
-              <span>{tab.title}</span>
-            </button>
-          );
-        })}
+      {/* Admin Level-2 Section Breadcrumb (switched via Sidebar) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-center gap-2 text-xs font-bold min-w-0">
+          <span className="text-slate-500 dark:text-slate-400">System</span>
+          <ChevronRight size={14} className="text-slate-300 dark:text-slate-600 shrink-0" />
+          <span className="text-blue-900 dark:text-yellow-400">
+            {{
+              general: 'System Parameters',
+              users: 'Users CRUD',
+              lessons: 'Curriculum CRUD',
+              announcements: 'Broadcasts CRUD',
+              submissions: 'Submissions CRUD',
+            }[activeTab] || 'System Parameters'}
+          </span>
+        </div>
+        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+          Level 2 View
+        </span>
       </div>
 
       {/* Notifications banner */}
@@ -1831,6 +1824,5 @@ export default function SettingsView({ currentUser, userRole, onLogout, onUpdate
       </AnimatePresence>
 
     </motion.div>
-    </>
   );
 }
