@@ -132,6 +132,7 @@ export default function ScholarAssistanceSection({
     {
       id: 'non_computer',
       label: 'Total Received (Apart from Computer)',
+      shortLabel: 'Excl. Computer',
       total: grouped.totals.non_computer,
       count: grouped.buckets.non_computer.length,
       icon: HeartHandshake,
@@ -140,6 +141,7 @@ export default function ScholarAssistanceSection({
     {
       id: 'transport',
       label: 'Total Transport Fees',
+      shortLabel: 'Transport',
       total: grouped.totals.transport,
       count: grouped.buckets.transport.length,
       icon: Bus
@@ -147,6 +149,7 @@ export default function ScholarAssistanceSection({
     {
       id: 'accommodation',
       label: 'Total Accommodation',
+      shortLabel: 'Accommodation',
       total: grouped.totals.accommodation,
       count: grouped.buckets.accommodation.length,
       icon: Home
@@ -154,6 +157,7 @@ export default function ScholarAssistanceSection({
     {
       id: 'stipend',
       label: 'Total Stipend',
+      shortLabel: 'Stipend',
       total: grouped.totals.stipend,
       count: grouped.buckets.stipend.length,
       icon: Wallet
@@ -161,6 +165,7 @@ export default function ScholarAssistanceSection({
     {
       id: 'computer',
       label: 'Computer',
+      shortLabel: 'Computer',
       total: grouped.totals.computer,
       count: grouped.buckets.computer.length,
       icon: Laptop
@@ -168,6 +173,7 @@ export default function ScholarAssistanceSection({
     {
       id: 'special',
       label: 'Special Treatment & Other',
+      shortLabel: 'Special & Other',
       total: grouped.totals.special,
       count: grouped.buckets.special.length,
       icon: Sparkles
@@ -248,13 +254,13 @@ export default function ScholarAssistanceSection({
         </button>
       </div>
 
-      {/* Clean Minimal Summary Cards */}
+      {/* Compact 1-Row Summary Cards */}
       {isLoading ? (
-        <div className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white p-10 text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900">
-          <LoaderCircle size={18} className="animate-spin" /> Loading your support summary…
+        <div className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white p-6 text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900">
+          <LoaderCircle size={16} className="animate-spin" /> Loading your support summary…
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 lg:grid-cols-3">
+        <div className="flex gap-2 overflow-x-auto pb-1 lg:grid lg:grid-cols-6 lg:overflow-visible lg:pb-0">
           {cards.map((card) => {
             const Icon = card.icon;
             const isSelected = selectedBucket === card.id;
@@ -264,56 +270,52 @@ export default function ScholarAssistanceSection({
               <button
                 key={card.id}
                 type="button"
+                title={card.label}
                 onClick={() => setSelectedBucket(isSelected ? null : card.id)}
                 aria-expanded={isSelected}
-                className={`group rounded-2xl border p-3.5 sm:p-5 text-left transition-all ${
-                  isFeatured ? 'col-span-2 sm:col-span-1 ' : ''
-                }${
+                className={`group min-w-[136px] shrink-0 lg:min-w-0 rounded-xl border p-2.5 sm:p-3 text-left transition-all ${
                   isFeatured
                     ? isSelected
-                      ? 'border-yellow-400 bg-gradient-to-br from-blue-900 to-blue-950 text-white shadow-md ring-2 ring-yellow-400/60'
-                      : 'border-blue-800 bg-gradient-to-br from-blue-900 to-blue-950 text-white shadow-sm hover:-translate-y-0.5 hover:shadow-md'
+                      ? 'border-yellow-400 bg-gradient-to-br from-blue-900 to-blue-950 text-white shadow-sm ring-2 ring-yellow-400/60'
+                      : 'border-blue-800 bg-gradient-to-br from-blue-900 to-blue-950 text-white shadow-sm hover:shadow-md'
                     : isSelected
-                    ? 'border-blue-900 bg-blue-50/50 shadow-sm ring-2 ring-blue-900/20 dark:border-yellow-400 dark:bg-slate-800/80 dark:ring-yellow-400/20'
-                    : 'border-slate-200 bg-white shadow-sm hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700'
+                    ? 'border-blue-900 bg-blue-50/60 shadow-sm ring-2 ring-blue-900/20 dark:border-yellow-400 dark:bg-slate-800/80 dark:ring-yellow-400/20'
+                    : 'border-slate-200 bg-white shadow-sm hover:border-blue-300 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center justify-between gap-1.5">
                   <span
-                    className={`flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl ${
+                    className={`flex h-6 w-6 items-center justify-center rounded-lg ${
                       isFeatured
                         ? 'bg-white/10 text-yellow-400'
                         : 'bg-blue-50 text-blue-900 dark:bg-slate-800 dark:text-yellow-400'
                     }`}
                   >
-                    <Icon size={16} />
+                    <Icon size={13} />
                   </span>
                   <span
-                    className={`inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider ${
+                    className={`inline-flex items-center gap-0.5 text-[10px] font-bold tabular-nums ${
                       isFeatured ? 'text-blue-200' : 'text-slate-400 dark:text-slate-500'
                     }`}
                   >
-                    <span className="hidden sm:inline">
-                      {card.count} {card.count === 1 ? 'record' : 'records'}
-                    </span>
-                    <span className="sm:hidden">{card.count}</span>
+                    <span>{card.count}</span>
                     <ChevronRight
-                      size={13}
+                      size={11}
                       className={`transition-transform ${isSelected ? 'rotate-90' : 'group-hover:translate-x-0.5'}`}
                     />
                   </span>
                 </div>
 
                 <p
-                  className={`mt-3 sm:mt-4 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider leading-snug ${
+                  className={`mt-2 truncate text-[10px] font-bold uppercase tracking-wider ${
                     isFeatured ? 'text-blue-200' : 'text-slate-500 dark:text-slate-400'
                   }`}
                 >
-                  {card.label}
+                  {card.shortLabel}
                 </p>
 
                 <p
-                  className={`mt-1 text-lg sm:text-2xl font-black tabular-nums ${
+                  className={`mt-0.5 truncate text-sm font-black tabular-nums ${
                     isFeatured ? 'text-yellow-400' : 'text-slate-900 dark:text-white'
                   }`}
                 >

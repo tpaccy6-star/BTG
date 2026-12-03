@@ -724,33 +724,33 @@ export default function ProgramWorkspace({
 
               {activeView === 'assistance' && !isScholar && (
                 <div className="space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-2">
-                    <div className="p-4 rounded-2xl bg-gradient-to-br from-blue-900 to-blue-950 text-white shadow-sm border border-blue-800">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-blue-200">
-                        Total Disbursed (All Scholars)
+                  <div className="grid grid-cols-3 gap-2.5 mb-2">
+                    <div className="p-3 rounded-xl bg-gradient-to-br from-blue-900 to-blue-950 text-white shadow-sm border border-blue-800">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-blue-200 truncate">
+                        Total Disbursed
                       </p>
-                      <p className="text-2xl font-black mt-1 text-yellow-400">
+                      <p className="text-base sm:text-lg font-black mt-0.5 text-yellow-400 tabular-nums truncate">
                         {records.reduce((sum, r) => sum + (Number(r.amount) || 0), 0).toLocaleString()} RWF
                       </p>
-                      <p className="text-[10px] text-blue-200 mt-1">
-                        {records.length} Total Disbursements Recorded
+                      <p className="hidden sm:block text-[10px] text-blue-200 mt-0.5">
+                        {records.length} records
                       </p>
                     </div>
 
-                    <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Support Requests</p>
-                      <p className="text-xl font-bold mt-1 text-slate-800 dark:text-white">
+                    <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">Requests</p>
+                      <p className="text-base sm:text-lg font-black mt-0.5 text-slate-800 dark:text-white tabular-nums truncate">
                         {supportRequests.filter((r) => r.status === 'Pending').length} Pending
                       </p>
-                      <p className="text-[10px] text-slate-500 font-semibold mt-1">
-                        {supportRequests.length} total scholar requests
+                      <p className="hidden sm:block text-[10px] text-slate-500 font-semibold mt-0.5">
+                        {supportRequests.length} total
                       </p>
                     </div>
 
-                    <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Institutional Affiliation</p>
-                      <p className="text-xl font-bold mt-1 text-blue-900 dark:text-yellow-400 truncate">University of Rwanda</p>
-                      <p className="text-[10px] text-slate-500 mt-1">All Campuses Covered</p>
+                    <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">Institution</p>
+                      <p className="text-base sm:text-lg font-black mt-0.5 text-blue-900 dark:text-yellow-400 truncate">UR</p>
+                      <p className="hidden sm:block text-[10px] text-slate-500 mt-0.5 truncate">University of Rwanda</p>
                     </div>
                   </div>
 
