@@ -50,19 +50,22 @@ router.post('/', authenticateToken, async (req, res) => {
   }
 
   try {
+    // Teachers can publish announcements only to scholars
+    const effectiveTargetRole = req.user.role === 'teacher' ? 'scholar' : (targetRole || 'all');
+
     const announcement = await Announcement.create({
       title,
       content,
       author: req.user.name,
       date: new Date().toISOString().split('T')[0],
-      targetRole: targetRole || 'all',
+      targetRole: effectiveTargetRole,
       targetCohortId: targetCohortId ? parseInt(targetCohortId, 10) : null
     });
     
     // Create notifications for targeted users
     const userWhereClause = {};
-    if (targetRole && targetRole !== 'all') {
-      userWhereClause.role = targetRole;
+    if (effectiveTargetRole && effectiveTargetRole !== 'all') {
+      userWhereClause.role = effectiveTargetRole;
     }
     if (targetCohortId) {
       userWhereClause.cohortId = targetCohortId;
@@ -95,10 +98,12 @@ router.put('/:id', authenticateToken, async (req, res) => {
     const announcement = await Announcement.findByPk(req.params.id);
     if (!announcement) return res.status(404).json({ error: 'Announcement not found.' });
     
+    const effectiveTargetRole = req.user.role === 'teacher' ? 'scholar' : (targetRole || 'all');
+
     await announcement.update({
       title,
       content,
-      targetRole: targetRole || 'all',
+      targetRole: effectiveTargetRole,
       targetCohortId: targetCohortId ? parseInt(targetCohortId, 10) : null
     });
     res.json({ success: true, announcement });

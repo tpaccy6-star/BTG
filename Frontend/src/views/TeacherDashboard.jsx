@@ -103,8 +103,17 @@ export default function TeacherDashboard({ currentUser, setCurrentView }) {
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {cohortList.map(c => (
-                <div key={c.id} className="rise-card-interactive bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-[20px] border border-slate-100 dark:border-slate-800 shadow-sm transition-all group">
-                  <div className="flex justify-between items-start mb-5">
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => {
+                    sessionStorage.setItem('teacherSelectedCohortId', String(c.id));
+                    setCurrentView('cohorts');
+                    window.location.hash = '#/cohorts';
+                  }}
+                  className="rise-card-interactive text-left bg-white dark:bg-slate-900 p-6 sm:p-7 rounded-[20px] border border-slate-100 dark:border-slate-800 shadow-sm transition-all group"
+                >
+                  <div className="flex justify-between items-start mb-4">
                     <div className="w-10 h-10 rounded-xl bg-slate-50 dark:bg-slate-800 flex items-center justify-center font-bold text-blue-900 dark:text-yellow-400 border border-slate-200/70 dark:border-slate-700 text-xs tabular-nums">
                       C{c.id}
                     </div>
@@ -115,32 +124,14 @@ export default function TeacherDashboard({ currentUser, setCurrentView }) {
                     </span>
                   </div>
                   <h4 className="text-base font-bold text-slate-800 dark:text-white mb-1">{c.name}</h4>
-                  {c.university && (
-                    <p className="text-[11px] text-blue-900 dark:text-yellow-400 font-bold uppercase tracking-wider mb-1 truncate">
-                      {c.university}
-                    </p>
-                  )}
-                  {c.description && (
-                    <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mb-2 leading-relaxed">
-                      {c.description}
-                    </p>
-                  )}
-                  <p className="text-[11px] text-slate-400 dark:text-slate-500 font-bold uppercase tracking-wider mb-5 tabular-nums">
-                    {c.scholars ?? 0} Scholars (Cross-Campus)
+                  <p className="text-[11px] text-slate-400 dark:text-slate-500 font-bold uppercase tracking-wider mb-4 tabular-nums">
+                    {c.scholars ?? 0} Scholars
                   </p>
-                  <div className="space-y-2.5">
-                    <div className="flex justify-between text-[10px] font-bold uppercase tracking-wider">
-                      <span className="text-slate-400 dark:text-slate-500">Completion</span>
-                      <span className="text-blue-900 dark:text-yellow-400 tabular-nums">{c.progress ?? 0}%</span>
-                    </div>
-                    <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                      <div
-                        className="bg-blue-900 dark:bg-yellow-400 h-full rounded-full transition-all duration-500"
-                        style={{ width: `${Math.min(100, Math.max(0, c.progress ?? 0))}%` }}
-                      />
-                    </div>
+                  <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800 text-[11px] font-bold text-blue-900 dark:text-yellow-400">
+                    <span>View members &amp; analysis</span>
+                    <ArrowRight size={14} className="transition-transform group-hover:translate-x-0.5" />
                   </div>
-                </div>
+                </button>
               ))}
             </div>
           )}
@@ -152,9 +143,10 @@ export default function TeacherDashboard({ currentUser, setCurrentView }) {
             <h2 className="text-base font-black text-slate-850 dark:text-white tracking-tight border-b border-slate-50 dark:border-slate-800 pb-3">Creator Toolbox</h2>
             <div className="grid grid-cols-1 gap-2.5">
               {[
-                { title: 'Create & Modify Lessons', desc: 'Add handouts, study notes & covers', action: 'curriculum', url: '#/curriculum' },
-                { title: 'Review Academic Results', desc: 'Inspect scholar transcripts & module averages', action: 'academic-results', url: '#/academic-results' },
-                { title: 'Broadcast Bulletins', desc: 'Post push-alerts to scholar dashboards', action: 'announcements', url: '#/announcements' }
+                { title: 'Mentorship Sessions', desc: 'Plan online & face-to-face classes, attendance & feedback', action: 'mentorship', url: '#/mentorship' },
+                { title: 'Cohort Oversight', desc: 'Click any cohort to view scholars & analysis', action: 'cohorts', url: '#/cohorts' },
+                { title: 'Broadcast Bulletins', desc: 'Publish notices directly to scholars', action: 'announcements', url: '#/announcements' },
+                { title: 'Messages', desc: 'Message cohorts, individual scholars & admin', action: 'chat', url: '#/chat' }
               ].map((tool, idx) => (
                 <button
                   key={idx}

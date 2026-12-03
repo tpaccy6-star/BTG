@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import AcademicResultsSection from '../components/AcademicResultsSection';
 import ScholarAssistanceSection from '../components/ScholarAssistanceSection';
+import TeacherMentorshipSection from '../components/TeacherMentorshipSection';
 import { exportAssistancePdf } from '../utils/pdfExports';
 import {
   ArrowDownToLine,
@@ -123,8 +124,21 @@ export default function ProgramWorkspace({
   currentUser = null,
   onOpenSidebarLevels = null,
 }) {
-  const availableViews = userRole === 'mentor' ? views.filter((v) => v.id !== 'assistance') : views;
-  const activeView = availableViews.some((view) => view.id === currentView) ? currentView : 'academic-results';
+  const isTeacher = userRole === 'teacher';
+  const availableViews = useMemo(() => {
+    if (userRole === 'teacher') {
+      return [
+        { id: 'mentorship', label: 'Mentorship', icon: MessageCircle },
+        { id: 'assistance', label: 'Allowance', icon: HeartHandshake },
+      ];
+    }
+    if (userRole === 'mentor') {
+      return views.filter((v) => v.id !== 'assistance');
+    }
+    return views;
+  }, [userRole]);
+  const defaultView = isTeacher ? 'mentorship' : 'academic-results';
+  const activeView = availableViews.some((view) => view.id === currentView) ? currentView : defaultView;
   const isScholar = userRole === 'scholar' || userRole === 'beneficiary';
   const isStaff = ['mentor', 'teacher', 'admin', 'staff'].includes(userRole);
 
@@ -328,6 +342,12 @@ export default function ProgramWorkspace({
   };
 
   const title = useMemo(() => {
+    if (activeView === 'assistance' && isTeacher) {
+      return ['Allowance', 'Track scholar allowances, living stipends, and educational disbursements across campuses.'];
+    }
+    if (activeView === 'mentorship' && isTeacher) {
+      return ['Mentorship', 'Plan online and face-to-face mentorship sessions across cohorts, upload materials, track attendance, and give assignment feedback.'];
+    }
     if (activeView === 'academic-results') {
       return isStaff
         ? ['Academic Results Report', 'View all scholars’ marks across campuses, filter and search all tables, and review module credits.']
@@ -337,7 +357,7 @@ export default function ProgramWorkspace({
       return ['Financial Support & Requests', 'Record scholar disbursements across categories and respond to scholar support requests.'];
     }
     return titles[activeView];
-  }, [activeView, isStaff, isScholar]);
+  }, [activeView, isStaff, isScholar, isTeacher]);
 
   return (
     <section className="mx-auto w-full min-w-0 max-w-7xl">
@@ -383,7 +403,21 @@ export default function ProgramWorkspace({
       {error && <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">{error}</div>}
       {notice && <div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">{notice}</div>}
 
-      {activeView === 'mentorship' ? (
+      {activeView === 'mentorship' && (isTeacher || isScholar) ? (
+        <TeacherMentorshipSection
+          userRole={userRole}
+          currentUser={currentUser}
+          request={request}
+          onNotice={(msg) => {
+            setError('');
+            setNotice(msg);
+          }}
+          onError={(msg) => {
+            setNotice('');
+            setError(msg);
+          }}
+        />
+      ) : activeView === 'mentorship' ? (
         <div className="rounded-3xl border border-slate-200 bg-white p-8 sm:p-12 text-center shadow-sm dark:border-slate-800 dark:bg-slate-900">
           <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-50 text-amber-600 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-800">
             <Construction size={30} />
@@ -666,7 +700,7 @@ export default function ProgramWorkspace({
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center dark:border-slate-700 dark:bg-slate-900">
               <CheckCircle2 size={26} className="mx-auto text-blue-900 dark:text-yellow-400" />
               <h2 className="mt-3 font-black text-slate-900 dark:text-white">No records yet</h2>
-              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">New {titles[activeView][0].toLowerCase()} will appear here.</p>
+              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">New {(title?.[0] || titles[activeView][0]).toLowerCase()} will appear here.</p>
             </div>
           ) : (
             <div className="space-y-3">

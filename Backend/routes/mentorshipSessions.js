@@ -1,0 +1,712 @@
+import express from 'express';
+import multer from 'multer';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { Op } from 'sequelize';
+import {
+  Cohort,
+  MentorshipAttendance,
+  MentorshipMaterial,
+  MentorshipSession,
+  MentorshipSubmission,
+  Notification,
+  User
+} from '../models.js';
+import { authenticateToken } from '../middleware/auth.js';
+import {
+  dispatchOnlineSessionReminder,
+  runMentorshipReminderSweep,
+  safeParseJsonArray
+} from '../utils/mentorshipMailer.js';
+
+const router = express.Router();
+router.use(authenticateToken);
+
+const staffRoles = new Set(['teacher', 'admin', 'mentor']);
+const isStaff = (user) => staffRoles.has(user?.role);
+
+const uploadDir = path.resolve(
+  process.env.PROGRAM_UPLOAD_DIR || path.join(process.cwd(), 'private_uploads')
+);
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 20 * 1024 * 1024, files: 1 }
+});
+
+const allowedExtensions = new Map([
+  ['.pdf', 'application/pdf'],
+  ['.doc', 'application/msword'],
+  ['.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+  ['.ppt', 'application/vnd.ms-powerpoint'],
+  ['.pptx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation'],
+  ['.xls', 'application/vnd.ms-excel'],
+  ['.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+  ['.txt', 'text/plain'],
+  ['.csv', 'text/csv'],
+  ['.png', 'image/png'],
+  ['.jpg', 'image/jpeg'],
+  ['.jpeg', 'image/jpeg'],
+  ['.zip', 'application/zip']
+]);
+
+function asyncRoute(handler) {
+  return (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
+}
+
+function fail(res, status, detail) {
+  return res.status(status).json({ detail, error: detail });
+}
+
+function plain(model) {
+  return model?.get ? model.get({ plain: true }) : model;
+}
+
+async function saveUploadedFile(file) {
+  const safeName = path
+    .basename(file.originalname || 'file')
+    .replace(/[^A-Za-z0-9._ -]/g, '_')
+    .slice(0, 255);
+  const ext = path.extname(safeName).toLowerCase();
+  const contentType = allowedExtensions.get(ext);
+  if (!safeName || !contentType) {
+    const err = new Error('Unsupported file type. Allowed: PDF, Word, PowerPoint, Excel, TXT, CSV, PNG, JPG, ZIP.');
+    err.status = 415;
+    throw err;
+  }
+  await fs.mkdir(uploadDir, { recursive: true });
+  const storageKey = `ms_${randomUUID().replaceAll('-', '')}${ext}`;
+  const location = path.join(uploadDir, storageKey);
+  await fs.writeFile(location, file.buffer, { flag: 'wx' });
+  return {
+    fileName: safeName,
+    storageKey,
+    contentType,
+    fileSize: file.size || file.buffer.length
+  };
+}
+
+async function serializeSessions(rawSessions, viewer) {
+  const cohortIdSet = new Set();
+  const scholarIdSet = new Set();
+
+  const parsedMeta = rawSessions.map((s) => {
+    const item = plain(s);
+    const cohortIds = safeParseJsonArray(item.cohortIdsJson)
+      .map((id) => Number(id))
+      .filter((id) => Number.isInteger(id) && id > 0);
+    const scholarIds = safeParseJsonArray(item.scholarIdsJson).filter((id) => typeof id === 'string');
+    cohortIds.forEach((id) => cohortIdSet.add(id));
+    scholarIds.forEach((id) => scholarIdSet.add(id));
+    return { item, cohortIds, scholarIds };
+  });
+
+  const [cohorts, scholars] = await Promise.all([
+    cohortIdSet.size
+      ? Cohort.findAll({
+          where: { id: { [Op.in]: [...cohortIdSet] } },
+          attributes: ['id', 'name', 'university']
+        })
+      : [],
+    scholarIdSet.size
+      ? User.findAll({
+          where: { id: { [Op.in]: [...scholarIdSet] } },
+          attributes: ['id', 'name', 'email', 'phone', 'university', 'yearLevel', 'cohortId', 'avatarUrl', 'initials']
+        })
+      : []
+  ]);
+
+  const cohortMap = new Map(cohorts.map((c) => [c.id, plain(c)]));
+  const scholarMap = new Map(scholars.map((u) => [u.id, plain(u)]));
+  const staffView = isStaff(viewer);
+
+  return parsedMeta.map(({ item, cohortIds, scholarIds }) => {
+    const resolvedCohorts = cohortIds.map((id) => cohortMap.get(id)).filter(Boolean);
+    const resolvedScholars = scholarIds
+      .map((id) => scholarMap.get(id))
+      .filter(Boolean)
+      .map((u) => ({
+        id: u.id,
+        name: u.name,
+        email: u.email,
+        phone: u.phone || '',
+        university: u.university || '',
+        year_level: u.yearLevel || '',
+        cohort_id: u.cohortId,
+        cohort_name: cohortMap.get(u.cohortId)?.name || null,
+        avatar_url: u.avatarUrl || null,
+        initials: u.initials
+      }));
+
+    const materials = (item.materials || []).map((m) => ({
+      id: m.id,
+      category: m.category,
+      file_name: m.fileName,
+      content_type: m.contentType,
+      file_size: m.fileSize,
+      created_at: m.createdAt
+    }));
+
+    const attendanceRecords = (item.attendanceRecords || [])
+      .filter((a) => staffView || a.scholarId === viewer.id)
+      .map((a) => ({
+        id: a.id,
+        scholar_id: a.scholarId,
+        scholar_name: a.scholar?.name || scholarMap.get(a.scholarId)?.name || 'Scholar',
+        status: a.status,
+        notes: a.notes || '',
+        updated_at: a.updatedAt
+      }));
+
+    const submissions = (item.submissions || [])
+      .filter((sub) => staffView || sub.scholarId === viewer.id)
+      .map((sub) => ({
+        id: sub.id,
+        scholar_id: sub.scholarId,
+        scholar_name: sub.scholar?.name || scholarMap.get(sub.scholarId)?.name || 'Scholar',
+        scholar_email: sub.scholar?.email || scholarMap.get(sub.scholarId)?.email || '',
+        file_name: sub.fileName || null,
+        content_type: sub.contentType || null,
+        file_size: sub.fileSize || null,
+        notes: sub.notes || '',
+        score: sub.score ?? null,
+        feedback: sub.feedback || '',
+        status: sub.status,
+        submitted_at: sub.submittedAt,
+        reviewed_at: sub.reviewedAt || null
+      }));
+
+    const reminderLogs = safeParseJsonArray(item.reminderLogsJson);
+    const presentCount = attendanceRecords.filter((a) => a.status === 'present').length;
+    const lateCount = attendanceRecords.filter((a) => a.status === 'late').length;
+
+    return {
+      id: item.id,
+      created_by_id: item.createdById,
+      mentor_name: item.mentorName,
+      program_name: item.programName,
+      title: item.title,
+      goal: item.goal,
+      notes: item.notes || '',
+      delivery_mode: item.deliveryMode, // 'face_to_face' | 'online'
+      venue: item.deliveryMode === 'online' ? null : (item.venue || ''),
+      live_room_status: item.deliveryMode === 'online' ? 'under_development' : null,
+      scheduled_at: item.scheduledAt,
+      status: item.status,
+      cohort_ids: cohortIds,
+      cohorts: resolvedCohorts,
+      scholar_ids: scholarIds,
+      scholars: staffView ? resolvedScholars : resolvedScholars.filter((s) => s.id === viewer.id),
+      scholar_count: resolvedScholars.length,
+      has_assignment: Boolean(item.hasAssignment),
+      assignment_title: item.assignmentTitle || '',
+      assignment_instructions: item.assignmentInstructions || '',
+      assignment_due_date: item.assignmentDueDate || null,
+      assignment_grading_optional: item.assignmentGradingOptional !== false,
+      assignment_max_score: item.assignmentMaxScore ?? 100,
+      materials,
+      reference_materials: materials.filter((m) => m.category !== 'assignment_brief'),
+      assignment_materials: materials.filter((m) => m.category === 'assignment_brief'),
+      attendance: attendanceRecords,
+      attendance_summary: {
+        marked: attendanceRecords.length,
+        present: presentCount,
+        late: lateCount,
+        absent: attendanceRecords.filter((a) => a.status === 'absent').length,
+        excused: attendanceRecords.filter((a) => a.status === 'excused').length,
+        total_scholars: resolvedScholars.length
+      },
+      submissions,
+      submission_count: submissions.length,
+      reminder_day_before_sent: Boolean(item.reminderDayBeforeSent),
+      reminder_day_before_sent_at: item.reminderDayBeforeSentAt || null,
+      reminder_exact_time_sent: Boolean(item.reminderExactTimeSent),
+      reminder_exact_time_sent_at: item.reminderExactTimeSentAt || null,
+      reminder_logs: staffView ? reminderLogs : [],
+      created_at: item.createdAt,
+      updated_at: item.updatedAt
+    };
+  });
+}
+
+function sessionIncludes() {
+  return [
+    { model: MentorshipMaterial, as: 'materials', required: false },
+    {
+      model: MentorshipAttendance,
+      as: 'attendanceRecords',
+      required: false,
+      include: [{ model: User, as: 'scholar', attributes: ['id', 'name', 'email'] }]
+    },
+    {
+      model: MentorshipSubmission,
+      as: 'submissions',
+      required: false,
+      include: [{ model: User, as: 'scholar', attributes: ['id', 'name', 'email'] }]
+    }
+  ];
+}
+
+// 1. List Mentorship Sessions
+router.get('/', asyncRoute(async (req, res) => {
+  if (!isStaff(req.user) && req.user.role !== 'scholar') {
+    return fail(res, 403, 'Access denied.');
+  }
+
+  const allSessions = await MentorshipSession.findAll({
+    include: sessionIncludes(),
+    order: [['scheduledAt', 'DESC'], ['createdAt', 'DESC']]
+  });
+
+  let filtered = allSessions;
+  if (req.user.role === 'scholar') {
+    const account = await User.findByPk(req.user.id, { attributes: ['id', 'cohortId'] });
+    filtered = allSessions.filter((s) => {
+      const scholarIds = safeParseJsonArray(s.scholarIdsJson);
+      const cohortIds = safeParseJsonArray(s.cohortIdsJson).map(Number);
+      return scholarIds.includes(req.user.id) || (account?.cohortId && cohortIds.includes(Number(account.cohortId)));
+    });
+  }
+
+  res.json(await serializeSessions(filtered, req.user));
+}));
+
+// 2. Create Mentorship Session (Teacher / Staff)
+router.post('/', asyncRoute(async (req, res) => {
+  if (!isStaff(req.user)) {
+    return fail(res, 403, 'Staff access is required to create mentorship sessions.');
+  }
+
+  const {
+    program_name: programName,
+    title,
+    mentor_name: mentorName,
+    goal,
+    notes,
+    delivery_mode: deliveryMode = 'face_to_face',
+    venue,
+    scheduled_at: scheduledAt,
+    cohort_ids: rawCohortIds = [],
+    scholar_ids: rawScholarIds = [],
+    has_assignment: hasAssignment = false,
+    assignment_title: assignmentTitle = '',
+    assignment_instructions: assignmentInstructions = '',
+    assignment_due_date: assignmentDueDate = null,
+    assignment_grading_optional: assignmentGradingOptional = true,
+    assignment_max_score: assignmentMaxScore = 100
+  } = req.body || {};
+
+  if (!programName || typeof programName !== 'string' || programName.trim().length < 2) {
+    return fail(res, 422, 'Program name is required.');
+  }
+  if (!goal || typeof goal !== 'string' || goal.trim().length < 3) {
+    return fail(res, 422, 'Mentorship goal or description is required.');
+  }
+  const normalizedMode = deliveryMode === 'online' ? 'online' : 'face_to_face';
+  if (normalizedMode === 'face_to_face' && (!venue || !String(venue).trim())) {
+    return fail(res, 422, 'Please provide the venue or place for a face-to-face mentorship session.');
+  }
+  if (normalizedMode === 'online' && !scheduledAt) {
+    return fail(res, 422, 'Please choose a date and time for an online mentorship session so automatic reminders can be scheduled.');
+  }
+
+  const cohortIds = [...new Set((Array.isArray(rawCohortIds) ? rawCohortIds : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+  let scholarIds = [...new Set((Array.isArray(rawScholarIds) ? rawScholarIds : []).filter((id) => typeof id === 'string' && id.trim()))];
+
+  // If cohorts are selected and no explicit scholar list was sent, resolve all scholars in selected cohorts
+  if (cohortIds.length > 0 && scholarIds.length === 0) {
+    const cohortScholars = await User.findAll({
+      where: { role: 'scholar', cohortId: { [Op.in]: cohortIds } },
+      attributes: ['id']
+    });
+    scholarIds = cohortScholars.map((u) => u.id);
+  }
+
+  if (cohortIds.length === 0 && scholarIds.length === 0) {
+    return fail(res, 422, 'Please select at least one cohort or scholar.');
+  }
+
+  const parsedScheduledAt = scheduledAt ? new Date(scheduledAt) : null;
+  if (scheduledAt && Number.isNaN(parsedScheduledAt.valueOf())) {
+    return fail(res, 422, 'Invalid session date and time.');
+  }
+
+  const parsedDueDate = assignmentDueDate ? new Date(assignmentDueDate) : null;
+  if (assignmentDueDate && Number.isNaN(parsedDueDate.valueOf())) {
+    return fail(res, 422, 'Invalid assignment due date.');
+  }
+
+  const session = await MentorshipSession.create({
+    createdById: req.user.id,
+    mentorName: (mentorName && String(mentorName).trim()) || req.user.name || 'Rise Her Teacher',
+    programName: programName.trim(),
+    title: (title && String(title).trim()) || programName.trim(),
+    goal: goal.trim(),
+    notes: notes ? String(notes).trim() : null,
+    deliveryMode: normalizedMode,
+    venue: normalizedMode === 'online' ? null : String(venue).trim(),
+    scheduledAt: parsedScheduledAt,
+    cohortIdsJson: JSON.stringify(cohortIds),
+    scholarIdsJson: JSON.stringify(scholarIds),
+    hasAssignment: Boolean(hasAssignment),
+    assignmentTitle: hasAssignment ? (String(assignmentTitle || '').trim() || `${programName.trim()} Assignment`) : null,
+    assignmentInstructions: hasAssignment ? (String(assignmentInstructions || '').trim() || null) : null,
+    assignmentDueDate: hasAssignment ? parsedDueDate : null,
+    assignmentGradingOptional: assignmentGradingOptional !== false,
+    assignmentMaxScore: assignmentMaxScore ? Number(assignmentMaxScore) : 100,
+    status: 'Scheduled'
+  });
+
+  // Notify scholars
+  if (normalizedMode === 'online' && scholarIds.length > 0) {
+    await dispatchOnlineSessionReminder(session, 'scheduled');
+    // Immediately sweep in case the online session is within 24 hours already
+    runMentorshipReminderSweep().catch(() => {});
+  } else if (scholarIds.length > 0) {
+    const whenText = parsedScheduledAt ? ` on ${parsedScheduledAt.toLocaleString()}` : '';
+    await Notification.bulkCreate(
+      scholarIds.map((sid) => ({
+        userId: sid,
+        title: `New Face-to-Face Mentorship: ${session.programName}`,
+        message: `${session.title} at ${session.venue || 'TBA'}${whenText}.`,
+        type: 'mentorship',
+        link: '#/mentorship'
+      }))
+    );
+  }
+
+  const reloaded = await MentorshipSession.findByPk(session.id, { include: sessionIncludes() });
+  const [serialized] = await serializeSessions([reloaded], req.user);
+  res.status(201).json(serialized);
+}));
+
+// 3. Update Mentorship Session (status, assignment, venue, schedule, etc.)
+router.patch('/:sessionId', asyncRoute(async (req, res) => {
+  if (!isStaff(req.user)) return fail(res, 403, 'Staff access is required.');
+  const session = await MentorshipSession.findByPk(req.params.sessionId);
+  if (!session) return fail(res, 404, 'Mentorship session not found.');
+
+  const body = req.body || {};
+  const updates = {};
+
+  if (body.status && ['Scheduled', 'Completed', 'Cancelled'].includes(body.status)) {
+    updates.status = body.status;
+  }
+  if (typeof body.program_name === 'string' && body.program_name.trim().length >= 2) {
+    updates.programName = body.program_name.trim();
+  }
+  if (typeof body.title === 'string' && body.title.trim().length >= 2) {
+    updates.title = body.title.trim();
+  }
+  if (typeof body.goal === 'string' && body.goal.trim().length >= 3) {
+    updates.goal = body.goal.trim();
+  }
+  if (body.notes !== undefined) {
+    updates.notes = body.notes ? String(body.notes).trim() : null;
+  }
+  if (body.venue !== undefined && session.deliveryMode !== 'online') {
+    updates.venue = body.venue ? String(body.venue).trim() : null;
+  }
+  if (body.scheduled_at !== undefined) {
+    updates.scheduledAt = body.scheduled_at ? new Date(body.scheduled_at) : null;
+  }
+  if (body.has_assignment !== undefined) {
+    updates.hasAssignment = Boolean(body.has_assignment);
+  }
+  if (body.assignment_title !== undefined) {
+    updates.assignmentTitle = body.assignment_title ? String(body.assignment_title).trim() : null;
+  }
+  if (body.assignment_instructions !== undefined) {
+    updates.assignmentInstructions = body.assignment_instructions ? String(body.assignment_instructions).trim() : null;
+  }
+  if (body.assignment_due_date !== undefined) {
+    updates.assignmentDueDate = body.assignment_due_date ? new Date(body.assignment_due_date) : null;
+  }
+  if (body.assignment_grading_optional !== undefined) {
+    updates.assignmentGradingOptional = Boolean(body.assignment_grading_optional);
+  }
+  if (body.assignment_max_score !== undefined) {
+    updates.assignmentMaxScore = body.assignment_max_score ? Number(body.assignment_max_score) : 100;
+  }
+
+  await session.update(updates);
+  const reloaded = await MentorshipSession.findByPk(session.id, { include: sessionIncludes() });
+  const [serialized] = await serializeSessions([reloaded], req.user);
+  res.json(serialized);
+}));
+
+// 4. Delete Mentorship Session
+router.delete('/:sessionId', asyncRoute(async (req, res) => {
+  if (!isStaff(req.user)) return fail(res, 403, 'Staff access is required.');
+  const session = await MentorshipSession.findByPk(req.params.sessionId, {
+    include: [
+      { model: MentorshipMaterial, as: 'materials' },
+      { model: MentorshipSubmission, as: 'submissions' }
+    ]
+  });
+  if (!session) return fail(res, 404, 'Mentorship session not found.');
+
+  const keysToDelete = [
+    ...(session.materials || []).map((m) => m.storageKey),
+    ...(session.submissions || []).map((s) => s.storageKey)
+  ].filter(Boolean);
+
+  await session.destroy();
+  await Promise.all(
+    keysToDelete.map((key) => fs.unlink(path.join(uploadDir, path.basename(key))).catch(() => {}))
+  );
+  res.json({ success: true });
+}));
+
+// 5. Upload Reference Material or Assignment Prompt File
+router.post('/:sessionId/materials', upload.single('file'), asyncRoute(async (req, res) => {
+  if (!isStaff(req.user)) return fail(res, 403, 'Staff access is required.');
+  const session = await MentorshipSession.findByPk(req.params.sessionId);
+  if (!session) return fail(res, 404, 'Mentorship session not found.');
+  if (!req.file) return fail(res, 400, 'Please select a file to upload.');
+
+  const category = req.body?.category === 'assignment_brief' ? 'assignment_brief' : 'reference';
+  const saved = await saveUploadedFile(req.file);
+
+  const material = await MentorshipMaterial.create({
+    sessionId: session.id,
+    uploadedById: req.user.id,
+    category,
+    ...saved
+  });
+
+  if (category === 'assignment_brief' && !session.hasAssignment) {
+    await session.update({
+      hasAssignment: true,
+      assignmentTitle: session.assignmentTitle || `${session.programName} Assignment`
+    });
+  }
+
+  res.status(201).json({
+    id: material.id,
+    category: material.category,
+    file_name: material.fileName,
+    content_type: material.contentType,
+    file_size: material.fileSize,
+    created_at: material.createdAt
+  });
+}));
+
+// 6. Delete Uploaded Material
+router.delete('/:sessionId/materials/:materialId', asyncRoute(async (req, res) => {
+  if (!isStaff(req.user)) return fail(res, 403, 'Staff access is required.');
+  const material = await MentorshipMaterial.findOne({
+    where: { id: req.params.materialId, sessionId: req.params.sessionId }
+  });
+  if (!material) return fail(res, 404, 'Material not found.');
+  const storageKey = material.storageKey;
+  await material.destroy();
+  await fs.unlink(path.join(uploadDir, path.basename(storageKey))).catch(() => {});
+  res.json({ success: true });
+}));
+
+// 7. Download / View Material
+router.get('/materials/:materialId/download', asyncRoute(async (req, res) => {
+  const material = await MentorshipMaterial.findByPk(req.params.materialId, {
+    include: [{ model: MentorshipSession, as: 'session' }]
+  });
+  if (!material || !material.session) return fail(res, 404, 'Material not found.');
+
+  if (!isStaff(req.user)) {
+    const scholarIds = safeParseJsonArray(material.session.scholarIdsJson);
+    const cohortIds = safeParseJsonArray(material.session.cohortIdsJson).map(Number);
+    const account = await User.findByPk(req.user.id, { attributes: ['id', 'cohortId'] });
+    const allowed = scholarIds.includes(req.user.id) || (account?.cohortId && cohortIds.includes(Number(account.cohortId)));
+    if (!allowed) return fail(res, 403, 'Access denied.');
+  }
+
+  const location = path.join(uploadDir, path.basename(material.storageKey));
+  const isInline = req.query.inline === '1' || req.query.inline === 'true';
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  if (isInline) {
+    res.setHeader('Content-Type', material.contentType || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `inline; filename="${String(material.fileName).replace(/"/g, '')}"`);
+    return res.sendFile(location);
+  }
+  return res.download(location, material.fileName);
+}));
+
+// 8. Save Attendance Records for a Session (Bulk)
+router.put('/:sessionId/attendance', asyncRoute(async (req, res) => {
+  if (!isStaff(req.user)) return fail(res, 403, 'Staff access is required.');
+  const session = await MentorshipSession.findByPk(req.params.sessionId);
+  if (!session) return fail(res, 404, 'Mentorship session not found.');
+
+  const records = req.body?.records;
+  if (!Array.isArray(records) || records.length === 0) {
+    return fail(res, 422, 'Provide attendance records to save.');
+  }
+
+  const validStatuses = new Set(['present', 'late', 'absent', 'excused']);
+
+  for (const item of records) {
+    const scholarId = item?.scholar_id;
+    const status = validStatuses.has(item?.status) ? item.status : 'present';
+    const notes = item?.notes ? String(item.notes).slice(0, 300) : null;
+    if (!scholarId) continue;
+
+    const existing = await MentorshipAttendance.findOne({
+      where: { sessionId: session.id, scholarId }
+    });
+    if (existing) {
+      await existing.update({ status, notes, markedById: req.user.id });
+    } else {
+      await MentorshipAttendance.create({
+        sessionId: session.id,
+        scholarId,
+        status,
+        notes,
+        markedById: req.user.id
+      });
+    }
+  }
+
+  const reloaded = await MentorshipSession.findByPk(session.id, { include: sessionIncludes() });
+  const [serialized] = await serializeSessions([reloaded], req.user);
+  res.json(serialized);
+}));
+
+// 9. Scholar Assignment Submission (Upload file and/or notes)
+router.post('/:sessionId/submissions', upload.single('file'), asyncRoute(async (req, res) => {
+  if (req.user.role !== 'scholar') {
+    return fail(res, 403, 'Only scholars can submit mentorship assignments.');
+  }
+  const session = await MentorshipSession.findByPk(req.params.sessionId);
+  if (!session) return fail(res, 404, 'Mentorship session not found.');
+  if (!session.hasAssignment) return fail(res, 400, 'This mentorship session does not have an assignment.');
+
+  const notes = typeof req.body?.notes === 'string' ? req.body.notes.trim() : '';
+  if (!req.file && !notes) {
+    return fail(res, 422, 'Please upload a file or write your assignment response.');
+  }
+
+  let fileMeta = {};
+  if (req.file) {
+    fileMeta = await saveUploadedFile(req.file);
+  }
+
+  let submission = await MentorshipSubmission.findOne({
+    where: { sessionId: session.id, scholarId: req.user.id }
+  });
+
+  if (submission) {
+    const oldKey = fileMeta.storageKey ? submission.storageKey : null;
+    await submission.update({
+      ...fileMeta,
+      notes: notes || submission.notes,
+      status: 'submitted',
+      submittedAt: new Date()
+    });
+    if (oldKey) {
+      await fs.unlink(path.join(uploadDir, path.basename(oldKey))).catch(() => {});
+    }
+  } else {
+    submission = await MentorshipSubmission.create({
+      sessionId: session.id,
+      scholarId: req.user.id,
+      ...fileMeta,
+      notes: notes || null,
+      status: 'submitted',
+      submittedAt: new Date()
+    });
+  }
+
+  // Notify session teacher
+  if (session.createdById) {
+    await Notification.create({
+      userId: session.createdById,
+      title: `Mentorship Assignment Submitted`,
+      message: `${req.user.name} submitted work for "${session.assignmentTitle || session.title}".`,
+      type: 'mentorship',
+      link: '#/mentorship'
+    });
+  }
+
+  const reloaded = await MentorshipSession.findByPk(session.id, { include: sessionIncludes() });
+  const [serialized] = await serializeSessions([reloaded], req.user);
+  res.status(201).json(serialized);
+}));
+
+// 10. Download Scholar Assignment Submission File
+router.get('/submissions/:submissionId/download', asyncRoute(async (req, res) => {
+  const submission = await MentorshipSubmission.findByPk(req.params.submissionId);
+  if (!submission || !submission.storageKey) return fail(res, 404, 'Submission file not found.');
+  if (!isStaff(req.user) && submission.scholarId !== req.user.id) {
+    return fail(res, 403, 'Access denied.');
+  }
+  const location = path.join(uploadDir, path.basename(submission.storageKey));
+  const isInline = req.query.inline === '1' || req.query.inline === 'true';
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  if (isInline) {
+    res.setHeader('Content-Type', submission.contentType || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `inline; filename="${String(submission.fileName).replace(/"/g, '')}"`);
+    return res.sendFile(location);
+  }
+  return res.download(location, submission.fileName);
+}));
+
+// 11. Teacher Feedback & Optional Marking on a Scholar Submission
+router.patch('/:sessionId/submissions/:submissionId/feedback', asyncRoute(async (req, res) => {
+  if (!isStaff(req.user)) return fail(res, 403, 'Staff access is required.');
+  const session = await MentorshipSession.findByPk(req.params.sessionId);
+  if (!session) return fail(res, 404, 'Mentorship session not found.');
+
+  const submission = await MentorshipSubmission.findOne({
+    where: { id: req.params.submissionId, sessionId: session.id }
+  });
+  if (!submission) return fail(res, 404, 'Submission not found.');
+
+  const { feedback = '', score } = req.body || {};
+  const hasScore = score !== undefined && score !== null && score !== '';
+  const parsedScore = hasScore ? Number(score) : null;
+  if (hasScore && (!Number.isFinite(parsedScore) || parsedScore < 0)) {
+    return fail(res, 422, 'Score must be a valid non-negative number (or leave blank if marking is optional).');
+  }
+  if (!String(feedback || '').trim() && !hasScore) {
+    return fail(res, 422, 'Please enter feedback or an optional mark.');
+  }
+
+  await submission.update({
+    feedback: String(feedback || '').trim(),
+    score: parsedScore,
+    status: hasScore ? 'graded' : 'reviewed',
+    reviewedAt: new Date(),
+    reviewedById: req.user.id
+  });
+
+  const scoreSnippet = hasScore ? ` (Mark: ${parsedScore}/${session.assignmentMaxScore || 100})` : '';
+  await Notification.create({
+    userId: submission.scholarId,
+    title: `Mentorship Feedback Received`,
+    message: `${req.user.name} reviewed your assignment for "${session.assignmentTitle || session.title}"${scoreSnippet}.`,
+    type: 'mentorship',
+    link: '#/mentorship'
+  });
+
+  const reloaded = await MentorshipSession.findByPk(session.id, { include: sessionIncludes() });
+  const [serialized] = await serializeSessions([reloaded], req.user);
+  res.json(serialized);
+}));
+
+// 12. Manual Email Reminder Trigger for Online Sessions
+router.post('/:sessionId/send-reminder', asyncRoute(async (req, res) => {
+  if (!isStaff(req.user)) return fail(res, 403, 'Staff access is required.');
+  const session = await MentorshipSession.findByPk(req.params.sessionId);
+  if (!session) return fail(res, 404, 'Mentorship session not found.');
+  if (session.deliveryMode !== 'online') {
+    return fail(res, 400, 'Automatic email reminders are configured for online mentorship sessions.');
+  }
+  const type = req.body?.type === 'day_before' || req.body?.type === 'exact_time' ? req.body.type : 'scheduled';
+  const result = await dispatchOnlineSessionReminder(session, type);
+  const reloaded = await MentorshipSession.findByPk(session.id, { include: sessionIncludes() });
+  const [serialized] = await serializeSessions([reloaded], req.user);
+  res.json({ session: serialized, dispatch: result });
+}));
+
+export default router;

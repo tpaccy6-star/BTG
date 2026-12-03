@@ -66,12 +66,14 @@ function getRoleNavTree(userRole) {
   }
 
   if (userRole === 'teacher') {
+    const teacherProgramChildren = [
+      { id: 'mentorship', label: 'Mentorship', icon: HeartHandshake, view: 'mentorship', hash: '#/mentorship' },
+      { id: 'assistance', label: 'Allowance', icon: HeartHandshake, view: 'assistance', hash: '#/assistance' },
+    ];
     return [
       { id: 'dashboard', icon: Home, label: 'Global Hub', view: 'dashboard', hash: '#/dashboard' },
-      { id: 'scholars', icon: Users, label: 'Scholars Roster', view: 'scholars', hash: '#/scholars' },
       { id: 'cohorts', icon: Layers, label: 'Cohorts', view: 'cohorts', hash: '#/cohorts' },
-      { id: 'programs', icon: Database, label: 'Program Suite', view: 'programs', hash: '#/programs', children: programChildren },
-      { id: 'curriculum', icon: BookOpen, label: 'Curriculum', view: 'curriculum', hash: '#/curriculum', children: pillarChildren('curriculum', 'curriculum') },
+      { id: 'programs', icon: Database, label: 'Program Suite', view: 'mentorship', hash: '#/mentorship', children: teacherProgramChildren },
       { id: 'announcements', icon: Megaphone, label: 'Broadcasts', view: 'announcements', hash: '#/announcements' },
       { id: 'chat', icon: MessageCircle, label: 'Messages', view: 'chat', hash: '#/chat' },
     ];

@@ -27,6 +27,7 @@ import {
 } from './models.js';
 import seedDatabase from './seed.js';
 import { seedAcademicTemplatesAndSample } from './utils/academicSeed.js';
+import { startMentorshipReminderScheduler } from './utils/mentorshipMailer.js';
 
 import { authenticateToken } from './middleware/auth.js';
 import authRoutes from './routes/auth.js';
@@ -150,7 +151,12 @@ const findChatContacts = async (user) => {
   const account = await User.findByPk(user.id);
   if (!account) throw new Error('Authenticated user no longer exists.');
 
-  const where = account.role === 'mentor'
+  const where = account.role === 'teacher'
+    ? {
+        id: { [Op.ne]: account.id },
+        role: { [Op.in]: ['scholar', 'beneficiary', 'admin'] }
+      }
+    : account.role === 'mentor'
     ? { [Op.and]: [
         { id: { [Op.ne]: account.id } },
         {
@@ -171,13 +177,14 @@ const findChatContacts = async (user) => {
 
   return User.findAll({
     where,
-    attributes: ['id', 'name', 'role', 'initials', 'avatarUrl', 'university'],
+    attributes: ['id', 'name', 'role', 'initials', 'avatarUrl', 'university', 'cohortId'],
     order: [['name', 'ASC']]
   });
 };
 
 const canDirectMessage = (sender, recipient) => (
   sender.id !== recipient.id && (
+    (sender.role === 'teacher' && ['scholar', 'beneficiary', 'admin'].includes(recipient.role)) ||
     (sender.role === 'mentor' && (
       (['scholar', 'beneficiary'].includes(recipient.role) && recipient.assignedMentorId === sender.id) ||
       communicationStaffRoles.includes(recipient.role)
@@ -186,7 +193,7 @@ const canDirectMessage = (sender, recipient) => (
       (recipient.role === 'mentor' && sender.assignedMentorId === recipient.id) ||
       communicationStaffRoles.includes(recipient.role)
     )) ||
-    communicationStaffRoles.includes(sender.role)
+    (sender.role !== 'teacher' && communicationStaffRoles.includes(sender.role))
   )
 );
 
@@ -199,9 +206,51 @@ app.get('/api/chat/contacts', authenticateToken, async (req, res) => {
   }
 });
 
+app.get('/api/chat/cohorts', authenticateToken, async (req, res) => {
+  try {
+    const account = await User.findByPk(req.user.id, { attributes: ['id', 'role', 'cohortId'] });
+    if (!account) return res.status(404).json({ error: 'User not found.' });
+
+    if (account.role === 'mentor') {
+      return res.json([]);
+    }
+
+    const where = ['scholar', 'beneficiary'].includes(account.role)
+      ? (account.cohortId ? { id: account.cohortId } : { id: -1 })
+      : {};
+
+    const cohorts = await Cohort.findAll({
+      where,
+      include: [{
+        model: User,
+        as: 'scholarsList',
+        where: { role: 'scholar' },
+        attributes: ['id'],
+        required: false
+      }],
+      order: [['id', 'ASC']]
+    });
+
+    res.json(cohorts.map((c) => {
+      const item = c.get({ plain: true });
+      return {
+        id: item.id,
+        channelId: `cohort-${item.id}`,
+        name: item.name,
+        university: item.university || '',
+        memberCount: (item.scholarsList || []).length || item.scholars || 0
+      };
+    }));
+  } catch (err) {
+    console.error('Error fetching chat cohorts:', err);
+    res.status(500).json({ error: 'Failed to fetch cohort channels.' });
+  }
+});
+
 // 9. Chat History Route
 app.get('/api/chat/history', authenticateToken, async (req, res) => {
   try {
+    const account = await User.findByPk(req.user.id, { attributes: ['id', 'role', 'cohortId'] });
     const contacts = await findChatContacts(req.user);
     const contactIds = contacts.map(contact => contact.id);
     const historyConditions = contactIds.length > 0
@@ -210,8 +259,13 @@ app.get('/api/chat/history', authenticateToken, async (req, res) => {
           { senderId: { [Op.in]: contactIds }, recipientId: req.user.id }
         ]
       : [];
-    if (req.user.role !== 'mentor') {
+    if (req.user.role !== 'mentor' && req.user.role !== 'teacher') {
       historyConditions.push({ recipientId: 'group-all' });
+    }
+    if (req.user.role === 'teacher' || req.user.role === 'admin') {
+      historyConditions.push({ recipientId: { [Op.like]: 'cohort-%' } });
+    } else if (['scholar', 'beneficiary'].includes(req.user.role) && account?.cohortId) {
+      historyConditions.push({ recipientId: `cohort-${account.cohortId}` });
     }
     if (historyConditions.length === 0) {
       return res.json([]);
@@ -238,6 +292,17 @@ io.on('connection', (socket) => {
     socket.data.joinedChat = true;
     socket.join(user.id);
     console.log(`User ${user.id} joined room.`);
+
+    // Join cohort group channels automatically
+    if (user.role === 'teacher' || user.role === 'admin') {
+      Cohort.findAll({ attributes: ['id'] }).then((cohorts) => {
+        if (!socket.connected) return;
+        cohorts.forEach((c) => socket.join(`cohort-${c.id}`));
+      }).catch((err) => console.error('Failed joining cohort rooms:', err));
+    } else if (['scholar', 'beneficiary'].includes(user.role) && user.cohortId) {
+      socket.join(`cohort-${user.cohortId}`);
+    }
+
     const connectionCount = (onlineSocketCounts.get(user.id) || 0) + 1;
     onlineSocketCounts.set(user.id, connectionCount);
 
@@ -259,6 +324,7 @@ io.on('connection', (socket) => {
   socket.on('typing', async (data = {}) => {
     const { recipientId, isTyping } = data || {};
     if (typeof recipientId !== 'string' || typeof isTyping !== 'boolean') return;
+    if (recipientId === 'group-all' || recipientId.startsWith('cohort-')) return;
     try {
       const [sender, recipient] = await Promise.all([
         User.findByPk(user.id),
@@ -288,10 +354,33 @@ io.on('connection', (socket) => {
         return respond({ error: 'Choose a valid contact.' });
       }
 
+      const isCohortChannel = recipientId.startsWith('cohort-');
+
       if (recipientId === 'group-all') {
         if (user.role === 'mentor') {
           return respond({ error: 'Mentors can message staff and their assigned scholars only.' });
         }
+        if (user.role === 'teacher') {
+          return respond({ error: 'Teachers can message cohorts, individual scholars, or administrators only.' });
+        }
+      } else if (isCohortChannel) {
+        const cohortId = Number(recipientId.replace('cohort-', ''));
+        if (!Number.isInteger(cohortId) || cohortId < 1) {
+          return respond({ error: 'Choose a valid cohort.' });
+        }
+        const cohort = await Cohort.findByPk(cohortId);
+        if (!cohort) {
+          return respond({ error: 'Cohort not found.' });
+        }
+        const sender = await User.findByPk(user.id, { attributes: ['id', 'role', 'cohortId'] });
+        const allowed =
+          sender &&
+          (['teacher', 'admin'].includes(sender.role) ||
+            (['scholar', 'beneficiary'].includes(sender.role) && Number(sender.cohortId) === cohortId));
+        if (!allowed) {
+          return respond({ error: 'You cannot message this cohort.' });
+        }
+        socket.join(recipientId);
       } else {
         const recipient = await User.findByPk(recipientId);
         const sender = await User.findByPk(user.id);
@@ -308,14 +397,18 @@ io.on('connection', (socket) => {
         content
       });
 
-      // Broadcast to specific recipient room and sender room
+      // Broadcast to specific recipient room (or cohort room) and sender room
       io.to(recipientId).emit('newMessage', msg);
       io.to(user.id).emit('newMessage', msg);
 
       // If it's a global group message
       if (recipientId === 'group-all') {
         for (const connectedSocket of io.sockets.sockets.values()) {
-          if (connectedSocket.id !== socket.id && connectedSocket.data.user.role !== 'mentor') {
+          if (
+            connectedSocket.id !== socket.id &&
+            connectedSocket.data.user.role !== 'mentor' &&
+            connectedSocket.data.user.role !== 'teacher'
+          ) {
             connectedSocket.emit('newMessage', msg);
           }
         }
@@ -458,6 +551,8 @@ const initApp = async () => {
         allowNull: true
       });
     }
+
+    startMentorshipReminderScheduler();
 
     server.listen(PORT, () => {
       console.log(`Generation Rise Backend running on http://localhost:${PORT}`);

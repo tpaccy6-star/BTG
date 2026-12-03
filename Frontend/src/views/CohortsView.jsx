@@ -1,11 +1,16 @@
 import React, { useState, useEffect } from 'react';
-import { Users, BarChart, Plus, Edit2, Trash2, X, AlertTriangle, UserPlus, CheckCircle2 } from 'lucide-react';
+import {
+  Users, BarChart, Plus, Edit2, Trash2, X, AlertTriangle, UserPlus, CheckCircle2,
+  ArrowLeft, ArrowRight, Phone, Mail, Building2, GraduationCap, Search
+} from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import ConfirmModal from '../components/ConfirmModal';
 
 export default function CohortsView({ currentUser, userRole }) {
+  const isTeacher = userRole === 'teacher';
   const [cohortsList, setCohortsList] = useState([]);
   const [selectedCohort, setSelectedCohort] = useState(null);
+  const [memberSearch, setMemberSearch] = useState('');
   
   // Cohort Modal & form states
   const [isCohortModalOpen, setIsCohortModalOpen] = useState(false);
@@ -45,7 +50,16 @@ export default function CohortsView({ currentUser, userRole }) {
       const data = await res.json();
       if (res.ok) {
         setCohortsList(data);
-        if (data.length > 0) {
+        if (isTeacher) {
+          const preselectId = sessionStorage.getItem('teacherSelectedCohortId');
+          if (preselectId) {
+            sessionStorage.removeItem('teacherSelectedCohortId');
+            const found = data.find(c => String(c.id) === String(preselectId));
+            if (found) setSelectedCohort(found);
+          } else {
+            setSelectedCohort(prev => (prev ? data.find(c => c.id === prev.id) || null : null));
+          }
+        } else if (data.length > 0) {
           setSelectedCohort(prev => {
             if (!prev) return data[0];
             const found = data.find(c => c.id === prev.id);
@@ -260,6 +274,262 @@ export default function CohortsView({ currentUser, userRole }) {
       alert(err.message);
     }
   };
+
+  const filteredTeacherMembers = cohortMembers.filter((member) => {
+    const q = memberSearch.trim().toLowerCase();
+    if (!q) return true;
+    return [member.name, member.email, member.phone, member.campus, member.university, member.program, member.yearLevel]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase()
+      .includes(q);
+  });
+
+  if (isTeacher) {
+    return (
+      <motion.div
+        initial={{ opacity: 0, y: 15 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0 }}
+        className="space-y-6"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
+              {selectedCohort ? selectedCohort.name : 'Cohorts'}
+            </h1>
+            <p className="text-slate-500 dark:text-slate-400 font-medium text-sm mt-1">
+              {selectedCohort
+                ? 'Cohort overview analysis and registered scholar directory.'
+                : 'Click any cohort card to view its members and cohort analysis.'}
+            </p>
+          </div>
+          {selectedCohort && (
+            <div className="flex items-center gap-2 self-start sm:self-auto">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedCohort(null);
+                  setMemberSearch('');
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-700 dark:text-slate-200 hover:border-blue-400 transition-colors"
+              >
+                <ArrowLeft size={14} />
+                <span>All Cohorts</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {!selectedCohort ? (
+          cohortsList.length === 0 ? (
+            <div className="p-10 text-center bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-2xl shadow-sm">
+              <p className="text-slate-400 dark:text-slate-500 font-medium text-sm">No cohorts registered yet.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              {cohortsList.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedCohort(c);
+                    setMemberSearch('');
+                  }}
+                  className="rise-card-interactive text-left p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 shadow-sm hover:shadow-md hover:border-blue-300 dark:hover:border-yellow-400/50 transition-all flex flex-col justify-between gap-4 group"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-4">
+                      <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-slate-800 border border-blue-100 dark:border-slate-700 flex items-center justify-center font-bold text-xs text-blue-900 dark:text-yellow-400">
+                        C{c.id}
+                      </div>
+                      <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                        c.status === 'Excelling'
+                          ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
+                          : c.status === 'Needs Attention'
+                            ? 'bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                      }`}>
+                        {c.status || 'Active'}
+                      </span>
+                    </div>
+                    <h3 className="text-base font-bold text-slate-900 dark:text-white tracking-tight">
+                      {c.name}
+                    </h3>
+                    <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-1.5 flex items-center gap-1.5">
+                      <Users size={13} className="text-blue-900 dark:text-yellow-400" />
+                      <span>{c.scholars ?? 0} Scholars</span>
+                    </p>
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs font-bold text-blue-900 dark:text-yellow-400">
+                    <span>View Members &amp; Analysis</span>
+                    <ArrowRight size={14} className="transition-transform group-hover:translate-x-1" />
+                  </div>
+                </button>
+              ))}
+            </div>
+          )
+        ) : (
+          <div className="space-y-6">
+            {/* Concise Cohort Analysis Panel (shown only when a cohort card is clicked) */}
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                  Cohort Analysis
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-blue-50 dark:bg-blue-950/40 text-blue-900 dark:text-yellow-400">
+                  {selectedCohort.status || 'Active'}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-100 dark:border-slate-800">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Members Shown</p>
+                  <p className="text-lg font-black text-slate-900 dark:text-white mt-1">
+                    {cohortMembers.length}
+                    {selectedCohort.scholars ? (
+                      <span className="text-xs font-semibold text-slate-400 ml-1">/ {selectedCohort.scholars}</span>
+                    ) : null}
+                  </p>
+                </div>
+                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-100 dark:border-slate-800">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Avg Progress</p>
+                  <p className="text-lg font-black text-blue-900 dark:text-yellow-400 mt-1">{selectedCohort.progress ?? 0}%</p>
+                </div>
+                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-100 dark:border-slate-800">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Attendance</p>
+                  <p className="text-lg font-black text-emerald-600 dark:text-emerald-400 mt-1">{selectedCohort.attendance ?? 0}%</p>
+                </div>
+                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-100 dark:border-slate-800">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Campus Hub</p>
+                  <p className="text-xs font-bold text-slate-800 dark:text-slate-100 mt-1.5 truncate" title={selectedCohort.university || 'Cross-Campus'}>
+                    {selectedCohort.university || 'Cross-Campus'}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Cohort Members Directory */}
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-sm space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                    Cohort Members ({filteredTeacherMembers.length})
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Names, phone numbers, emails, campuses, and programs for scholars in {selectedCohort.name}.
+                  </p>
+                </div>
+                <label className="relative w-full sm:w-72">
+                  <Search size={14} className="absolute left-3 top-2.5 text-slate-400" />
+                  <input
+                    type="text"
+                    value={memberSearch}
+                    onChange={(e) => setMemberSearch(e.target.value)}
+                    placeholder="Search name, phone, campus, program..."
+                    className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium text-slate-800 dark:text-white outline-none focus:border-blue-500"
+                  />
+                </label>
+              </div>
+
+              {loadingMembers ? (
+                <div className="py-10 text-center text-xs font-semibold text-slate-400">
+                  Loading cohort members...
+                </div>
+              ) : filteredTeacherMembers.length === 0 ? (
+                <div className="py-10 text-center rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-400">
+                  {cohortMembers.length === 0
+                    ? 'No scholars are currently enrolled in this cohort.'
+                    : 'No cohort members match your search.'}
+                </div>
+              ) : (
+                <>
+                  {/* Desktop Table */}
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-slate-100 dark:border-slate-800 text-[10px] font-black uppercase tracking-wider text-slate-400">
+                          <th className="py-3 pr-4">Scholar Name</th>
+                          <th className="py-3 px-3">Phone Number</th>
+                          <th className="py-3 px-3">Email</th>
+                          <th className="py-3 px-3">Campus</th>
+                          <th className="py-3 pl-3">Program</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+                        {filteredTeacherMembers.map((member) => (
+                          <tr key={member.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
+                            <td className="py-3.5 pr-4">
+                              <div className="flex items-center gap-2.5">
+                                <div className="w-8 h-8 rounded-lg bg-blue-900 text-yellow-400 font-bold flex items-center justify-center text-[10px] shrink-0 overflow-hidden">
+                                  {member.avatarUrl ? (
+                                    <img src={member.avatarUrl} alt={member.name} className="w-full h-full object-cover" />
+                                  ) : (
+                                    member.initials || member.name?.slice(0, 2).toUpperCase()
+                                  )}
+                                </div>
+                                <span className="font-bold text-slate-800 dark:text-white">{member.name}</span>
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-3 text-slate-600 dark:text-slate-300 font-medium whitespace-nowrap">
+                              {member.phone || <span className="text-slate-400 italic">Not provided</span>}
+                            </td>
+                            <td className="py-3.5 px-3 text-slate-600 dark:text-slate-300 font-medium">
+                              {member.email}
+                            </td>
+                            <td className="py-3.5 px-3 text-slate-700 dark:text-slate-200 font-semibold">
+                              {member.campus || member.university || 'Not specified'}
+                            </td>
+                            <td className="py-3.5 pl-3">
+                              <span className="inline-flex px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-blue-900 dark:text-yellow-300 font-semibold text-[11px]">
+                                {member.program || member.yearLevel || 'General Rise Her Program'}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Mobile / Tablet Cards */}
+                  <div className="md:hidden space-y-3">
+                    {filteredTeacherMembers.map((member) => (
+                      <div
+                        key={member.id}
+                        className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 space-y-2.5"
+                      >
+                        <div className="flex items-center gap-3">
+                          <div className="w-9 h-9 rounded-xl bg-blue-900 text-yellow-400 font-bold flex items-center justify-center text-xs shrink-0 overflow-hidden">
+                            {member.avatarUrl ? (
+                              <img src={member.avatarUrl} alt={member.name} className="w-full h-full object-cover" />
+                            ) : (
+                              member.initials || member.name?.slice(0, 2).toUpperCase()
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold text-slate-900 dark:text-white truncate">{member.name}</p>
+                            <p className="text-[11px] font-semibold text-blue-900 dark:text-yellow-400 truncate">
+                              {member.program || member.yearLevel || 'General Rise Her Program'}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 gap-1.5 text-xs text-slate-600 dark:text-slate-300 pt-1">
+                          <p className="flex items-center gap-2"><Phone size={12} className="text-slate-400 shrink-0" /> {member.phone || 'Not provided'}</p>
+                          <p className="flex items-center gap-2 break-all"><Mail size={12} className="text-slate-400 shrink-0" /> {member.email}</p>
+                          <p className="flex items-center gap-2"><Building2 size={12} className="text-slate-400 shrink-0" /> {member.campus || member.university || 'Not specified'}</p>
+                          <p className="flex items-center gap-2"><GraduationCap size={12} className="text-slate-400 shrink-0" /> {member.program || member.yearLevel || 'General Rise Her Program'}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </motion.div>
+    );
+  }
 
   return (
     <>

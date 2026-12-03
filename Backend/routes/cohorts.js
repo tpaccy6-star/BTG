@@ -1,5 +1,5 @@
 import express from 'express';
-import { Cohort, User } from '../models.js';
+import { Cohort, User, ProgramAcademicResult } from '../models.js';
 import { authenticateToken } from '../middleware/auth.js';
 
 const router = express.Router();
@@ -89,18 +89,76 @@ router.delete('/admin/cohorts/:id', authenticateToken, async (req, res) => {
 });
 
 
-// 27. Get Members of a Specific Cohort (Admin / Teacher)
+// Helper to enrich cohort members with phone, campus, and program details
+async function fetchEnrichedCohortMembers(cohortId) {
+  const members = await User.findAll({
+    where: { cohortId },
+    attributes: ['id', 'name', 'email', 'phone', 'role', 'university', 'yearLevel', 'avatarUrl', 'initials', 'createdAt'],
+    include: [
+      {
+        model: ProgramAcademicResult,
+        as: 'programAcademicResults',
+        attributes: ['campus', 'combination', 'yearLevel', 'createdAt'],
+        required: false
+      }
+    ],
+    order: [['name', 'ASC']]
+  });
+
+  return members.map((m) => {
+    const plain = m.get({ plain: true });
+    const latestAcademic = (plain.programAcademicResults || [])
+      .slice()
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))[0];
+
+    // Derive clean program from latest academic combination or yearLevel parentheses
+    let derivedProgram = latestAcademic?.combination || '';
+    if (!derivedProgram && plain.yearLevel) {
+      const parenMatch = plain.yearLevel.match(/\(([^)]+)\)/);
+      derivedProgram = parenMatch ? parenMatch[1].trim() : plain.yearLevel;
+    }
+
+    const campus = latestAcademic?.campus || plain.university || 'Not specified';
+
+    return {
+      id: plain.id,
+      name: plain.name,
+      email: plain.email,
+      phone: plain.phone || '',
+      role: plain.role,
+      university: plain.university || '',
+      campus,
+      program: derivedProgram || 'General Rise Her Program',
+      yearLevel: plain.yearLevel || '',
+      avatarUrl: plain.avatarUrl || null,
+      initials: plain.initials,
+      createdAt: plain.createdAt
+    };
+  });
+}
+
+// 27. Get Members of a Specific Cohort (Admin & Teacher - view-only for Teacher)
 router.get('/admin/cohorts/:id/members', authenticateToken, async (req, res) => {
   if (!['admin', 'teacher'].includes(req.user.role)) {
     return res.status(403).json({ error: 'Access denied. Admin or Teacher privileges required.' });
   }
   const { id } = req.params;
   try {
-    const members = await User.findAll({
-      where: { cohortId: id },
-      attributes: ['id', 'name', 'email', 'role', 'university', 'yearLevel', 'avatarUrl', 'initials', 'createdAt'],
-      order: [['name', 'ASC']]
-    });
+    const members = await fetchEnrichedCohortMembers(id);
+    res.json(members);
+  } catch (err) {
+    console.error('Failed to fetch cohort members:', err);
+    res.status(500).json({ error: 'Failed to fetch cohort members.' });
+  }
+});
+
+// 27b. Public-staff alias for viewing cohort members
+router.get('/cohorts/:id/members', authenticateToken, async (req, res) => {
+  if (!['admin', 'teacher'].includes(req.user.role)) {
+    return res.status(403).json({ error: 'Access denied.' });
+  }
+  try {
+    const members = await fetchEnrichedCohortMembers(req.params.id);
     res.json(members);
   } catch (err) {
     console.error('Failed to fetch cohort members:', err);

@@ -36,7 +36,7 @@ export default function Header({
     'academic-results': 'Academic results',
     'friendly-weeks': 'Friendly Weeks',
     mentorship: 'Mentorship',
-    assistance: 'Support & assistance',
+    assistance: userRole === 'teacher' ? 'Allowance' : 'Support & assistance',
   })[currentView] || roleName;
 
   return (

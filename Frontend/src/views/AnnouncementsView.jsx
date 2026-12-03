@@ -3,6 +3,7 @@ import { Megaphone, Plus, Calendar, User, Send, Edit2, Trash2, AlertTriangle } f
 import { motion, AnimatePresence } from 'framer-motion';
 
 export default function AnnouncementsView({ userRole }) {
+  const isTeacher = userRole === 'teacher';
   const [announcements, setAnnouncements] = useState([]);
   const [loading, setLoading] = useState(true);
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -10,7 +11,7 @@ export default function AnnouncementsView({ userRole }) {
   // Broadcast fields
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
-  const [targetRole, setTargetRole] = useState('all');
+  const [targetRole, setTargetRole] = useState(userRole === 'teacher' ? 'scholar' : 'all');
   const [targetCohortId, setTargetCohortId] = useState('');
   const [cohorts, setCohorts] = useState([]);
   const [submitting, setSubmitting] = useState(false);
@@ -65,7 +66,7 @@ export default function AnnouncementsView({ userRole }) {
   const handleEdit = (ann) => {
     setTitle(ann.title);
     setContent(ann.content);
-    setTargetRole(ann.targetRole || 'all');
+    setTargetRole(isTeacher ? 'scholar' : (ann.targetRole || 'all'));
     setTargetCohortId(ann.targetCohortId ? ann.targetCohortId.toString() : '');
     setEditId(ann.id);
     setIsFormOpen(true);
@@ -106,7 +107,7 @@ export default function AnnouncementsView({ userRole }) {
         body: JSON.stringify({ 
           title, 
           content, 
-          targetRole, 
+          targetRole: isTeacher ? 'scholar' : targetRole, 
           targetCohortId: targetCohortId ? parseInt(targetCohortId) : null 
         })
       });
@@ -119,7 +120,7 @@ export default function AnnouncementsView({ userRole }) {
       setMessage(editId ? 'Announcement updated successfully!' : 'Announcement broadcast successfully!');
       setTitle('');
       setContent('');
-      setTargetRole('all');
+      setTargetRole(isTeacher ? 'scholar' : 'all');
       setTargetCohortId('');
       setEditId(null);
       setIsFormOpen(false);
@@ -149,7 +150,7 @@ export default function AnnouncementsView({ userRole }) {
               setEditId(null);
               setTitle('');
               setContent('');
-              setTargetRole('all');
+              setTargetRole(isTeacher ? 'scholar' : 'all');
               setTargetCohortId('');
               setIsFormOpen(true);
             }}
@@ -264,17 +265,23 @@ export default function AnnouncementsView({ userRole }) {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                   <div className="space-y-1 min-w-0">
-                    <label className="text-[9px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest block">Target Role</label>
-                    <select
-                      value={targetRole}
-                      onChange={(e) => setTargetRole(e.target.value)}
-                      className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-xl text-xs font-semibold focus:outline-none focus:border-blue-900 dark:focus:border-yellow-400 text-slate-800 dark:text-white"
-                    >
-                      <option value="all">Everyone</option>
-                      <option value="scholar">Scholars Only</option>
-                      <option value="mentor">Mentors Only</option>
-                      <option value="teacher">Teachers Only</option>
-                    </select>
+                    <label className="text-[9px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest block">Target Audience</label>
+                    {isTeacher ? (
+                      <div className="w-full px-3.5 py-2.5 bg-blue-50 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-900 rounded-xl text-xs font-bold text-blue-900 dark:text-yellow-400">
+                        Scholars Only
+                      </div>
+                    ) : (
+                      <select
+                        value={targetRole}
+                        onChange={(e) => setTargetRole(e.target.value)}
+                        className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-xl text-xs font-semibold focus:outline-none focus:border-blue-900 dark:focus:border-yellow-400 text-slate-800 dark:text-white"
+                      >
+                        <option value="all">Everyone</option>
+                        <option value="scholar">Scholars Only</option>
+                        <option value="mentor">Mentors Only</option>
+                        <option value="teacher">Teachers Only</option>
+                      </select>
+                    )}
                   </div>
                   
                   <div className="space-y-1 min-w-0">

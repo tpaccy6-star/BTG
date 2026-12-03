@@ -18,8 +18,10 @@ import {
   ProgramMentorship,
   ProgramAssistance,
   ProgramSupportRequest,
-  ProgramAttachment
+  ProgramAttachment,
+  MentorshipSession
 } from '../models.js';
+import mentorshipSessionsRouter from './mentorshipSessions.js';
 import {
   buildSubjectSummary,
   computeAggregate,
@@ -73,6 +75,7 @@ function classifyAssistanceCategory(supportType = '') {
 }
 
 router.use(authenticateToken);
+router.use('/mentorship-sessions', mentorshipSessionsRouter);
 
 function isStaff(user) {
   return staffRoles.has(user.role);
@@ -485,18 +488,21 @@ router.get('/dashboard', asyncRoute(async (req, res) => {
   const [
     academics,
     friendlyWeeks,
-    mentorships,
+    legacyMentorships,
+    mentorshipSessionsCount,
     assistanceRows,
     supportRequestsCount,
     pendingSupportRequestsCount,
     scholarAcademicRows,
     latestFriendlyWeeks,
     recentResults,
-    recentSupportRequests
+    recentSupportRequests,
+    recentMentorshipSessions
   ] = await Promise.all([
     ProgramAcademicResult.count({ where: userFilter }),
     ProgramFriendlyWeek.count({ where: weekFilter }),
     ProgramMentorship.count({ where: userFilter }),
+    MentorshipSession.count(),
     ProgramAssistance.findAll({
       where: userFilter,
       include: [{ model: User, as: 'beneficiary', attributes: ['id', 'name', 'university'] }],
@@ -531,8 +537,13 @@ router.get('/dashboard', asyncRoute(async (req, res) => {
       include: [{ model: User, as: 'beneficiary', attributes: ['id', 'name'] }],
       order: [['createdAt', 'DESC']],
       limit: 5
+    }),
+    MentorshipSession.findAll({
+      order: [['createdAt', 'DESC']],
+      limit: 4
     })
   ]);
+  const mentorships = legacyMentorships + mentorshipSessionsCount;
 
   const financial = {
     transport: 0,
@@ -566,6 +577,13 @@ router.get('/dashboard', asyncRoute(async (req, res) => {
     : null;
 
   const activities = [];
+  recentMentorshipSessions.forEach((item) => activities.push({
+    detail: 'Mentorship',
+    title: `${item.programName} (${item.deliveryMode === 'online' ? 'Online' : 'Face-to-Face'})`,
+    status: item.status,
+    created_at: item.createdAt,
+    type: 'blue'
+  }));
   recentResults.forEach((item) => activities.push({
     detail: 'Academic Results',
     title: `${staff && item.beneficiary?.name ? `${item.beneficiary.name} · ` : ''}${item.term || item.subject} (${item.academicYear || ''})`.trim(),
@@ -596,6 +614,13 @@ router.get('/dashboard', asyncRoute(async (req, res) => {
     status: item.status,
     created_at: item.createdAt,
     type: 'orange'
+  }));
+  recentSessions.forEach((item) => activities.push({
+    detail: 'Mentorship',
+    title: `${item.programName} (${item.deliveryMode === 'online' ? 'Online' : 'Face-to-Face'})`,
+    status: item.status,
+    created_at: item.createdAt,
+    type: 'blue'
   }));
   activities.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
 

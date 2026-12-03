@@ -1,0 +1,1811 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ArrowDownToLine,
+  Bell,
+  Calendar,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  ClipboardCheck,
+  Clock,
+  FileText,
+  LoaderCircle,
+  Mail,
+  MapPin,
+  MessageSquare,
+  Paperclip,
+  Plus,
+  Send,
+  Trash2,
+  Upload,
+  Users,
+  Video,
+  Wrench
+} from 'lucide-react';
+
+const inputClass =
+  'w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:focus:border-blue-400 dark:focus:ring-blue-950';
+const buttonClass =
+  'inline-flex items-center justify-center gap-2 rounded-xl bg-blue-900 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50';
+const quietButtonClass =
+  'inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:border-blue-300 hover:text-blue-900 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200';
+
+const initialForm = (mentorName = '') => ({
+  program_name: '',
+  title: '',
+  mentor_name: mentorName,
+  delivery_mode: 'face_to_face',
+  venue: '',
+  scheduled_at: '',
+  goal: '',
+  notes: '',
+  cohort_ids: [],
+  scholar_ids: [],
+  has_assignment: false,
+  assignment_title: '',
+  assignment_instructions: '',
+  assignment_due_date: '',
+  assignment_grading_optional: true,
+  assignment_max_score: '100'
+});
+
+function formatDateTime(value) {
+  if (!value) return 'Date & time TBA';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.valueOf())) return String(value);
+  return parsed.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+function formatFileSize(bytes) {
+  if (!bytes) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export default function TeacherMentorshipSection({
+  userRole,
+  currentUser,
+  request,
+  onNotice,
+  onError
+}) {
+  const isScholar = userRole === 'scholar' || userRole === 'beneficiary';
+  const canManage = ['teacher', 'admin', 'mentor'].includes(userRole);
+
+  const [sessions, setSessions] = useState([]);
+  const [cohorts, setCohorts] = useState([]);
+  const [allScholars, setAllScholars] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  const [modeFilter, setModeFilter] = useState('all'); // 'all' | 'face_to_face' | 'online'
+  const [showCreateForm, setShowCreateForm] = useState(false);
+  const [form, setForm] = useState(() => initialForm(currentUser?.name || ''));
+  const [initialRefFiles, setInitialRefFiles] = useState([]);
+  const [initialAssignmentFile, setInitialAssignmentFile] = useState(null);
+
+  const [expandedSessionId, setExpandedSessionId] = useState(null);
+  const [sessionTab, setSessionTab] = useState({}); // { [sessionId]: 'overview' | 'attendance' | 'assignment' }
+  const [attendanceDrafts, setAttendanceDrafts] = useState({}); // { [sessionId]: { [scholarId]: { status, notes } } }
+  const [feedbackDrafts, setFeedbackDrafts] = useState({}); // { [submissionId]: { score, feedback } }
+  const [assignmentSetupDraft, setAssignmentSetupDraft] = useState({}); // { [sessionId]: { title, instructions, due_date, max_score, grading_optional } }
+  const [scholarSubmitDrafts, setScholarSubmitDrafts] = useState({}); // { [sessionId]: { notes, file } }
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    try {
+      const sessionList = await request('/api/program/mentorship-sessions');
+      setSessions(Array.isArray(sessionList) ? sessionList : []);
+
+      if (canManage) {
+        const [cohortList, scholarList] = await Promise.all([
+          request('/api/cohorts').catch(() => []),
+          request('/api/program/beneficiaries').catch(() => [])
+        ]);
+        setCohorts(Array.isArray(cohortList) ? cohortList : []);
+        setAllScholars(Array.isArray(scholarList) ? scholarList : []);
+      }
+    } catch (err) {
+      onError?.(err.message || 'Could not load mentorship sessions.');
+    } finally {
+      setLoading(false);
+    }
+  }, [canManage, onError, request]);
+
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
+  // Scholars belonging to currently checked cohorts
+  const cohortFilteredScholars = useMemo(() => {
+    if (!form.cohort_ids.length) return allScholars;
+    const set = new Set(form.cohort_ids.map(Number));
+    return allScholars.filter((s) => set.has(Number(s.cohort_id)));
+  }, [allScholars, form.cohort_ids]);
+
+  const allCohortsSelected = cohorts.length > 0 && form.cohort_ids.length === cohorts.length;
+
+  const toggleAllCohorts = (checked) => {
+    if (checked) {
+      const ids = cohorts.map((c) => Number(c.id));
+      const matchingScholars = allScholars
+        .filter((s) => ids.includes(Number(s.cohort_id)))
+        .map((s) => s.id);
+      setForm((prev) => ({
+        ...prev,
+        cohort_ids: ids,
+        scholar_ids: matchingScholars.length ? matchingScholars : allScholars.map((s) => s.id)
+      }));
+    } else {
+      setForm((prev) => ({ ...prev, cohort_ids: [], scholar_ids: [] }));
+    }
+  };
+
+  const toggleCohort = (cohortId) => {
+    const idNum = Number(cohortId);
+    setForm((prev) => {
+      const exists = prev.cohort_ids.includes(idNum);
+      const nextCohortIds = exists
+        ? prev.cohort_ids.filter((id) => id !== idNum)
+        : [...prev.cohort_ids, idNum];
+      const nextSet = new Set(nextCohortIds);
+      const nextScholarIds = allScholars
+        .filter((s) => nextSet.has(Number(s.cohort_id)))
+        .map((s) => s.id);
+      return {
+        ...prev,
+        cohort_ids: nextCohortIds,
+        scholar_ids: nextScholarIds
+      };
+    });
+  };
+
+  const toggleScholar = (scholarId) => {
+    setForm((prev) => {
+      const exists = prev.scholar_ids.includes(scholarId);
+      return {
+        ...prev,
+        scholar_ids: exists
+          ? prev.scholar_ids.filter((id) => id !== scholarId)
+          : [...prev.scholar_ids, scholarId]
+      };
+    });
+  };
+
+  const toggleAllVisibleScholars = (checked) => {
+    setForm((prev) => ({
+      ...prev,
+      scholar_ids: checked ? cohortFilteredScholars.map((s) => s.id) : []
+    }));
+  };
+
+  const handleCreateSession = async (event) => {
+    event.preventDefault();
+    onError?.('');
+    onNotice?.('');
+
+    if (!form.program_name.trim()) {
+      onError?.('Please enter a Program Name.');
+      return;
+    }
+    if (!form.cohort_ids.length && !form.scholar_ids.length) {
+      onError?.('Please select at least one cohort or scholar.');
+      return;
+    }
+    if (form.delivery_mode === 'face_to_face' && !form.venue.trim()) {
+      onError?.('Please enter the venue / place for this face-to-face session.');
+      return;
+    }
+    if (form.delivery_mode === 'online' && !form.scheduled_at) {
+      onError?.('Please select a date & time for this online mentorship session so automatic email reminders can be scheduled.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const payload = {
+        program_name: form.program_name.trim(),
+        title: form.title.trim() || form.program_name.trim(),
+        mentor_name: form.mentor_name.trim() || currentUser?.name || 'Rise Her Teacher',
+        delivery_mode: form.delivery_mode,
+        venue: form.delivery_mode === 'online' ? null : form.venue.trim(),
+        scheduled_at: form.scheduled_at ? new Date(form.scheduled_at).toISOString() : null,
+        goal: form.goal.trim(),
+        notes: form.notes.trim(),
+        cohort_ids: form.cohort_ids,
+        scholar_ids: form.scholar_ids,
+        has_assignment: form.has_assignment,
+        assignment_title: form.has_assignment ? form.assignment_title.trim() : '',
+        assignment_instructions: form.has_assignment ? form.assignment_instructions.trim() : '',
+        assignment_due_date:
+          form.has_assignment && form.assignment_due_date
+            ? new Date(form.assignment_due_date).toISOString()
+            : null,
+        assignment_grading_optional: form.assignment_grading_optional,
+        assignment_max_score: Number(form.assignment_max_score) || 100
+      };
+
+      const created = await request('/api/program/mentorship-sessions', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+
+      // Upload any initial reference materials
+      for (const file of initialRefFiles) {
+        const fd = new FormData();
+        fd.append('file', file);
+        fd.append('category', 'reference');
+        await request(`/api/program/mentorship-sessions/${created.id}/materials`, {
+          method: 'POST',
+          body: fd
+        });
+      }
+
+      // Upload optional assignment brief file
+      if (form.has_assignment && initialAssignmentFile) {
+        const fd = new FormData();
+        fd.append('file', initialAssignmentFile);
+        fd.append('category', 'assignment_brief');
+        await request(`/api/program/mentorship-sessions/${created.id}/materials`, {
+          method: 'POST',
+          body: fd
+        });
+      }
+
+      onNotice?.(
+        form.delivery_mode === 'online'
+          ? 'Online mentorship plan created! Selected scholars were notified and automatic email reminders (1 day before & exact time) are scheduled.'
+          : 'Face-to-face mentorship plan created successfully.'
+      );
+      setForm(initialForm(currentUser?.name || ''));
+      setInitialRefFiles([]);
+      setInitialAssignmentFile(null);
+      setShowCreateForm(false);
+      setExpandedSessionId(created.id);
+      await loadAll();
+    } catch (err) {
+      onError?.(err.message || 'Could not create mentorship plan.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openSession = (session) => {
+    if (expandedSessionId === session.id) {
+      setExpandedSessionId(null);
+      return;
+    }
+    setExpandedSessionId(session.id);
+    setSessionTab((prev) => ({ ...prev, [session.id]: prev[session.id] || 'overview' }));
+
+    // Seed attendance draft
+    const draft = {};
+    const existingMap = new Map((session.attendance || []).map((a) => [a.scholar_id, a]));
+    (session.scholars || []).forEach((s) => {
+      const rec = existingMap.get(s.id);
+      draft[s.id] = {
+        status: rec?.status || 'present',
+        notes: rec?.notes || ''
+      };
+    });
+    setAttendanceDrafts((prev) => ({ ...prev, [session.id]: draft }));
+
+    // Seed feedback drafts
+    const nextFeedback = {};
+    (session.submissions || []).forEach((sub) => {
+      nextFeedback[sub.id] = {
+        score: sub.score ?? '',
+        feedback: sub.feedback || ''
+      };
+    });
+    setFeedbackDrafts((prev) => ({ ...prev, ...nextFeedback }));
+  };
+
+  const uploadSessionFile = async (sessionId, file, category) => {
+    if (!file) return;
+    setSaving(true);
+    onError?.('');
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('category', category);
+      await request(`/api/program/mentorship-sessions/${sessionId}/materials`, {
+        method: 'POST',
+        body: fd
+      });
+      onNotice?.(
+        category === 'assignment_brief'
+          ? 'Assignment file uploaded successfully.'
+          : 'Reference material uploaded successfully.'
+      );
+      await loadAll();
+    } catch (err) {
+      onError?.(err.message || 'File upload failed.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const deleteMaterial = async (sessionId, materialId) => {
+    setSaving(true);
+    try {
+      await request(`/api/program/mentorship-sessions/${sessionId}/materials/${materialId}`, {
+        method: 'DELETE'
+      });
+      onNotice?.('Material removed.');
+      await loadAll();
+    } catch (err) {
+      onError?.(err.message || 'Could not delete material.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const downloadFile = async (url, fileName) => {
+    try {
+      const response = await request(url);
+      const blobUrl = URL.createObjectURL(await response.blob());
+      const anchor = document.createElement('a');
+      anchor.href = blobUrl;
+      anchor.download = fileName || 'download';
+      anchor.click();
+      URL.revokeObjectURL(blobUrl);
+    } catch (err) {
+      onError?.(err.message || 'Could not download file.');
+    }
+  };
+
+  const saveAttendance = async (session) => {
+    const draft = attendanceDrafts[session.id] || {};
+    const records = (session.scholars || []).map((s) => ({
+      scholar_id: s.id,
+      status: draft[s.id]?.status || 'present',
+      notes: draft[s.id]?.notes || ''
+    }));
+    if (!records.length) {
+      onError?.('No scholars are assigned to this mentorship session.');
+      return;
+    }
+    setSaving(true);
+    onError?.('');
+    try {
+      await request(`/api/program/mentorship-sessions/${session.id}/attendance`, {
+        method: 'PUT',
+        body: JSON.stringify({ records })
+      });
+      onNotice?.('Attendance saved successfully.');
+      await loadAll();
+    } catch (err) {
+      onError?.(err.message || 'Could not save attendance.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const markAllAttendance = (session, status) => {
+    setAttendanceDrafts((prev) => {
+      const current = { ...(prev[session.id] || {}) };
+      (session.scholars || []).forEach((s) => {
+        current[s.id] = { ...(current[s.id] || {}), status };
+      });
+      return { ...prev, [session.id]: current };
+    });
+  };
+
+  const enableAssignmentForSession = async (session) => {
+    const draft = assignmentSetupDraft[session.id] || {};
+    setSaving(true);
+    onError?.('');
+    try {
+      await request(`/api/program/mentorship-sessions/${session.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          has_assignment: true,
+          assignment_title: draft.title?.trim() || `${session.program_name} Assignment`,
+          assignment_instructions: draft.instructions?.trim() || '',
+          assignment_due_date: draft.due_date ? new Date(draft.due_date).toISOString() : null,
+          assignment_grading_optional: draft.grading_optional !== false,
+          assignment_max_score: Number(draft.max_score) || 100
+        })
+      });
+      onNotice?.('Assignment added to mentorship session.');
+      await loadAll();
+    } catch (err) {
+      onError?.(err.message || 'Could not save assignment details.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveSubmissionFeedback = async (sessionId, submissionId) => {
+    const draft = feedbackDrafts[submissionId] || {};
+    setSaving(true);
+    onError?.('');
+    try {
+      await request(`/api/program/mentorship-sessions/${sessionId}/submissions/${submissionId}/feedback`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          feedback: draft.feedback || '',
+          score: draft.score === '' || draft.score === undefined ? null : Number(draft.score)
+        })
+      });
+      onNotice?.('Feedback saved and scholar notified.');
+      await loadAll();
+    } catch (err) {
+      onError?.(err.message || 'Could not save feedback.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleScholarSubmitAssignment = async (event, sessionId) => {
+    event.preventDefault();
+    const draft = scholarSubmitDrafts[sessionId] || {};
+    if (!draft.file && !(draft.notes || '').trim()) {
+      onError?.('Please upload your assignment file or enter your written response.');
+      return;
+    }
+    setSaving(true);
+    onError?.('');
+    try {
+      const fd = new FormData();
+      if (draft.file) fd.append('file', draft.file);
+      if (draft.notes) fd.append('notes', draft.notes);
+      await request(`/api/program/mentorship-sessions/${sessionId}/submissions`, {
+        method: 'POST',
+        body: fd
+      });
+      onNotice?.('Assignment submitted successfully! Your teacher will review and share feedback.');
+      setScholarSubmitDrafts((prev) => ({ ...prev, [sessionId]: { notes: '', file: null } }));
+      await loadAll();
+    } catch (err) {
+      onError?.(err.message || 'Could not submit assignment.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const updateSessionStatus = async (sessionId, status) => {
+    setSaving(true);
+    try {
+      await request(`/api/program/mentorship-sessions/${sessionId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status })
+      });
+      onNotice?.(`Mentorship session marked as ${status}.`);
+      await loadAll();
+    } catch (err) {
+      onError?.(err.message || 'Could not update session status.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const deleteSession = async (sessionId) => {
+    if (!window.confirm('Delete this mentorship session and its uploaded materials?')) return;
+    setSaving(true);
+    try {
+      await request(`/api/program/mentorship-sessions/${sessionId}`, { method: 'DELETE' });
+      onNotice?.('Mentorship session deleted.');
+      if (expandedSessionId === sessionId) setExpandedSessionId(null);
+      await loadAll();
+    } catch (err) {
+      onError?.(err.message || 'Could not delete mentorship session.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const triggerManualReminder = async (sessionId) => {
+    setSaving(true);
+    onError?.('');
+    try {
+      const res = await request(`/api/program/mentorship-sessions/${sessionId}/send-reminder`, {
+        method: 'POST',
+        body: JSON.stringify({ type: 'scheduled' })
+      });
+      const count = res?.dispatch?.sentCount ?? 0;
+      onNotice?.(`Email reminder dispatched to ${count} scholar(s).`);
+      await loadAll();
+    } catch (err) {
+      onError?.(err.message || 'Could not send email reminder.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const filteredSessions = useMemo(() => {
+    if (modeFilter === 'all') return sessions;
+    return sessions.filter((s) => s.delivery_mode === modeFilter);
+  }, [modeFilter, sessions]);
+
+  return (
+    <div className="space-y-5">
+      {/* Top Action & Filter Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {canManage && (
+            <button
+              type="button"
+              onClick={() => setShowCreateForm((v) => !v)}
+              className={buttonClass}
+            >
+              <Plus size={15} />
+              <span>{showCreateForm ? 'Close Form' : 'Create Mentorship Plan'}</span>
+            </button>
+          )}
+        </div>
+
+        <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-1">
+          {[
+            { id: 'all', label: `All (${sessions.length})` },
+            { id: 'face_to_face', label: `Face-to-Face (${sessions.filter((s) => s.delivery_mode === 'face_to_face').length})` },
+            { id: 'online', label: `Online (${sessions.filter((s) => s.delivery_mode === 'online').length})` }
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setModeFilter(tab.id)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                modeFilter === tab.id
+                  ? 'bg-blue-900 text-white dark:bg-yellow-400 dark:text-slate-950'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Create Mentorship Plan Form (Teacher/Staff) */}
+      {canManage && showCreateForm && (
+        <form
+          onSubmit={handleCreateSession}
+          className="space-y-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-sm"
+        >
+          <div className="border-b border-slate-100 dark:border-slate-800 pb-3">
+            <h2 className="text-base font-black text-slate-900 dark:text-white">
+              Create New Mentorship Plan
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Choose Face-to-Face or Online, select one or multiple cohorts, upload reference materials, and optionally attach an assignment.
+            </p>
+          </div>
+
+          {/* Delivery Mode Selector */}
+          <div className="space-y-2">
+            <span className="block text-xs font-bold text-slate-600 dark:text-slate-300">
+              Mentorship Format *
+            </span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setForm((p) => ({ ...p, delivery_mode: 'face_to_face' }))}
+                className={`p-4 rounded-2xl border text-left transition-all flex items-start gap-3 ${
+                  form.delivery_mode === 'face_to_face'
+                    ? 'border-blue-900 bg-blue-50/70 dark:border-yellow-400 dark:bg-blue-950/30 ring-2 ring-blue-900/15'
+                    : 'border-slate-200 dark:border-slate-700 hover:border-blue-300'
+                }`}
+              >
+                <span className="p-2.5 rounded-xl bg-blue-900 text-yellow-400 shrink-0">
+                  <MapPin size={18} />
+                </span>
+                <div>
+                  <span className="block text-sm font-black text-slate-900 dark:text-white">
+                    Face-to-Face (Offline)
+                  </span>
+                  <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Specify physical venue, upload reference materials, take attendance &amp; optional assignment.
+                  </span>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setForm((p) => ({ ...p, delivery_mode: 'online', venue: '' }))}
+                className={`p-4 rounded-2xl border text-left transition-all flex items-start gap-3 ${
+                  form.delivery_mode === 'online'
+                    ? 'border-blue-900 bg-blue-50/70 dark:border-yellow-400 dark:bg-blue-950/30 ring-2 ring-blue-900/15'
+                    : 'border-slate-200 dark:border-slate-700 hover:border-blue-300'
+                }`}
+              >
+                <span className="p-2.5 rounded-xl bg-indigo-600 text-white shrink-0">
+                  <Video size={18} />
+                </span>
+                <div>
+                  <span className="block text-sm font-black text-slate-900 dark:text-white">
+                    Online Session
+                  </span>
+                  <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Uses Live Room (Under Development), automatic email reminders (1 day before &amp; exact time), materials, attendance &amp; assignment.
+                  </span>
+                </div>
+              </button>
+            </div>
+          </div>
+
+          {form.delivery_mode === 'online' && (
+            <div className="rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/30 p-3.5 flex items-start gap-3">
+              <Wrench size={18} className="text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <div className="text-xs text-amber-900 dark:text-amber-200 space-y-1">
+                <p className="font-black">Live Room — Under Development</p>
+                <p>
+                  No venue is required for online sessions. When you select scholars and save this plan, automatic email notifications are dispatched immediately and automatic reminders will be sent <strong>1 day before</strong> and at the <strong>exact session time</strong>.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Core Session Details */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-bold text-slate-600 dark:text-slate-300">
+                Program Name *
+              </span>
+              <input
+                type="text"
+                required
+                list="mentorship-program-suggestions"
+                placeholder="e.g. Career Readiness, Leadership & Entrepreneurship"
+                value={form.program_name}
+                onChange={(e) => setForm((p) => ({ ...p, program_name: e.target.value }))}
+                className={inputClass}
+              />
+              <datalist id="mentorship-program-suggestions">
+                <option value="Career Readiness Mentorship" />
+                <option value="Entrepreneurship & Innovation" />
+                <option value="Professional English & Communication" />
+                <option value="Life Skills & Leadership" />
+                <option value="STEM & Academic Excellence" />
+              </datalist>
+            </label>
+
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-bold text-slate-600 dark:text-slate-300">
+                Session Topic / Title
+              </span>
+              <input
+                type="text"
+                placeholder="e.g. CV Clinic & Mock Interviews (optional)"
+                value={form.title}
+                onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))}
+                className={inputClass}
+              />
+            </label>
+
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-bold text-slate-600 dark:text-slate-300">
+                Date &amp; Time {form.delivery_mode === 'online' ? '* (Required for Email Reminders)' : ''}
+              </span>
+              <input
+                type="datetime-local"
+                required={form.delivery_mode === 'online'}
+                value={form.scheduled_at}
+                onChange={(e) => setForm((p) => ({ ...p, scheduled_at: e.target.value }))}
+                className={inputClass}
+              />
+            </label>
+
+            {form.delivery_mode === 'face_to_face' ? (
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-bold text-slate-600 dark:text-slate-300">
+                  Venue / Place *
+                </span>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. UR CST Main Hall, Room 204"
+                  value={form.venue}
+                  onChange={(e) => setForm((p) => ({ ...p, venue: e.target.value }))}
+                  className={inputClass}
+                />
+              </label>
+            ) : (
+              <div className="flex items-end">
+                <div className="w-full rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/60 dark:bg-indigo-950/30 px-3.5 py-2.5 text-xs font-bold text-indigo-800 dark:text-indigo-300 flex items-center gap-2">
+                  <Video size={15} />
+                  <span>Location: Integrated Live Room (Under Development)</span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Cohort Checkboxes (Multi-select + Select All) */}
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                  Select Cohorts *
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Check one, multiple, or all cohorts to include in this mentorship plan.
+                </p>
+              </div>
+              <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer text-xs font-bold text-blue-900 dark:text-yellow-400">
+                <input
+                  type="checkbox"
+                  checked={allCohortsSelected}
+                  onChange={(e) => toggleAllCohorts(e.target.checked)}
+                  className="rounded border-slate-300 text-blue-900 focus:ring-blue-500"
+                />
+                <span>Select All Cohorts ({cohorts.length})</span>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {cohorts.map((cohort) => {
+                const checked = form.cohort_ids.includes(Number(cohort.id));
+                const count = allScholars.filter((s) => Number(s.cohort_id) === Number(cohort.id)).length;
+                return (
+                  <label
+                    key={cohort.id}
+                    className={`flex items-center gap-2.5 p-3 rounded-xl border cursor-pointer transition-all ${
+                      checked
+                        ? 'border-blue-900 bg-blue-50 dark:border-yellow-400 dark:bg-blue-950/40'
+                        : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-blue-300'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleCohort(cohort.id)}
+                      className="rounded border-slate-300 text-blue-900 focus:ring-blue-500"
+                    />
+                    <div className="min-w-0">
+                      <span className="block text-xs font-bold text-slate-800 dark:text-white truncate">
+                        {cohort.name}
+                      </span>
+                      <span className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                        {count} registered scholar{count === 1 ? '' : 's'}
+                      </span>
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+
+            {/* Individual Scholars Selection (for attendance & online automatic email reminders) */}
+            {cohortFilteredScholars.length > 0 && (
+              <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                    Selected Scholars ({form.scholar_ids.length} of {cohortFilteredScholars.length})
+                    {form.delivery_mode === 'online' && (
+                      <span className="ml-2 text-indigo-700 dark:text-indigo-300">
+                        · Email reminders will be sent automatically to these scholars
+                      </span>
+                    )}
+                  </span>
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-blue-900 dark:text-yellow-400 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={
+                        cohortFilteredScholars.length > 0 &&
+                        cohortFilteredScholars.every((s) => form.scholar_ids.includes(s.id))
+                      }
+                      onChange={(e) => toggleAllVisibleScholars(e.target.checked)}
+                      className="rounded border-slate-300 text-blue-900"
+                    />
+                    <span>Select All Listed Scholars</span>
+                  </label>
+                </div>
+                <div className="max-h-40 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pr-1">
+                  {cohortFilteredScholars.map((scholar) => {
+                    const checked = form.scholar_ids.includes(scholar.id);
+                    return (
+                      <label
+                        key={scholar.id}
+                        className={`flex items-center gap-2 px-2.5 py-2 rounded-lg border text-xs cursor-pointer ${
+                          checked
+                            ? 'border-blue-300 bg-white dark:border-blue-800 dark:bg-slate-900'
+                            : 'border-transparent bg-white/50 dark:bg-slate-900/40 opacity-75'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleScholar(scholar.id)}
+                          className="rounded border-slate-300 text-blue-900"
+                        />
+                        <div className="min-w-0">
+                          <span className="block font-bold text-slate-800 dark:text-white truncate">
+                            {scholar.full_name || scholar.name}
+                          </span>
+                          <span className="block text-[10px] text-slate-400 truncate">
+                            {scholar.email}
+                          </span>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Goal & Notes */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-bold text-slate-600 dark:text-slate-300">
+                Session Goal &amp; Learning Objectives *
+              </span>
+              <textarea
+                required
+                rows={3}
+                placeholder="What will scholars achieve in this mentorship session?"
+                value={form.goal}
+                onChange={(e) => setForm((p) => ({ ...p, goal: e.target.value }))}
+                className={inputClass}
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-bold text-slate-600 dark:text-slate-300">
+                Additional Notes (Optional)
+              </span>
+              <textarea
+                rows={3}
+                placeholder="Preparation instructions, agenda items, or follow-up details..."
+                value={form.notes}
+                onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))}
+                className={inputClass}
+              />
+            </label>
+          </div>
+
+          {/* Reference Material Upload */}
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-2">
+            <span className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200">
+              <Upload size={14} className="text-blue-900 dark:text-yellow-400" />
+              Reference Materials Used in This Lesson (Optional — you can also upload more later)
+            </span>
+            <input
+              type="file"
+              multiple
+              accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.csv,.png,.jpg,.jpeg,.zip"
+              onChange={(e) => setInitialRefFiles(Array.from(e.target.files || []))}
+              className={inputClass}
+            />
+            {initialRefFiles.length > 0 && (
+              <p className="text-[11px] font-semibold text-blue-900 dark:text-yellow-400">
+                Ready to upload: {initialRefFiles.map((f) => f.name).join(', ')}
+              </p>
+            )}
+          </div>
+
+          {/* Optional Assignment Toggle & Config */}
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+            <label className="flex items-center gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={form.has_assignment}
+                onChange={(e) => setForm((p) => ({ ...p, has_assignment: e.target.checked }))}
+                className="rounded border-slate-300 text-blue-900 focus:ring-blue-500"
+              />
+              <div>
+                <span className="block text-xs font-black text-slate-800 dark:text-white">
+                  Include Assignment (Optional)
+                </span>
+                <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                  Scholars can upload their completed assignment, and you can review &amp; give feedback (marking/score is optional).
+                </span>
+              </div>
+            </label>
+
+            {form.has_assignment && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <label className="block">
+                  <span className="mb-1 block text-xs font-bold text-slate-600 dark:text-slate-300">
+                    Assignment Title
+                  </span>
+                  <input
+                    type="text"
+                    placeholder="e.g. Career Action Plan Reflection"
+                    value={form.assignment_title}
+                    onChange={(e) => setForm((p) => ({ ...p, assignment_title: e.target.value }))}
+                    className={inputClass}
+                  />
+                </label>
+
+                <label className="block">
+                  <span className="mb-1 block text-xs font-bold text-slate-600 dark:text-slate-300">
+                    Due Date (Optional)
+                  </span>
+                  <input
+                    type="datetime-local"
+                    value={form.assignment_due_date}
+                    onChange={(e) => setForm((p) => ({ ...p, assignment_due_date: e.target.value }))}
+                    className={inputClass}
+                  />
+                </label>
+
+                <label className="block sm:col-span-2">
+                  <span className="mb-1 block text-xs font-bold text-slate-600 dark:text-slate-300">
+                    Assignment Instructions
+                  </span>
+                  <textarea
+                    rows={2}
+                    placeholder="Describe what scholars should submit..."
+                    value={form.assignment_instructions}
+                    onChange={(e) => setForm((p) => ({ ...p, assignment_instructions: e.target.value }))}
+                    className={inputClass}
+                  />
+                </label>
+
+                <label className="block">
+                  <span className="mb-1 block text-xs font-bold text-slate-600 dark:text-slate-300">
+                    Upload Assignment Handout / File (Optional)
+                  </span>
+                  <input
+                    type="file"
+                    accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.csv,.png,.jpg,.jpeg,.zip"
+                    onChange={(e) => setInitialAssignmentFile(e.target.files?.[0] || null)}
+                    className={inputClass}
+                  />
+                </label>
+
+                <div className="space-y-2">
+                  <label className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer pt-1">
+                    <input
+                      type="checkbox"
+                      checked={form.assignment_grading_optional}
+                      onChange={(e) => setForm((p) => ({ ...p, assignment_grading_optional: e.target.checked }))}
+                      className="rounded border-slate-300 text-blue-900"
+                    />
+                    <span>Marking is Optional (feedback-first)</span>
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block text-[11px] font-bold text-slate-500">
+                      Optional Max Score (when marking)
+                    </span>
+                    <input
+                      type="number"
+                      min="1"
+                      max="1000"
+                      value={form.assignment_max_score}
+                      onChange={(e) => setForm((p) => ({ ...p, assignment_max_score: e.target.value }))}
+                      className={inputClass}
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-2 pt-2">
+            <button type="submit" disabled={saving} className={buttonClass}>
+              {saving && <LoaderCircle size={15} className="animate-spin" />}
+              <span>Save Mentorship Plan</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCreateForm(false)}
+              className={quietButtonClass}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Sessions List */}
+      {loading ? (
+        <div className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-sm text-slate-500">
+          <LoaderCircle size={18} className="animate-spin" />
+          <span>Loading mentorship sessions...</span>
+        </div>
+      ) : filteredSessions.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-8 text-center">
+          <CheckCircle2 size={26} className="mx-auto text-blue-900 dark:text-yellow-400" />
+          <h3 className="mt-3 font-black text-slate-900 dark:text-white">No mentorship sessions yet</h3>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            {canManage
+              ? 'Click "Create Mentorship Plan" to schedule an Online or Face-to-Face session for one or more cohorts.'
+              : 'Your upcoming Online and Face-to-Face mentorship sessions will appear here.'}
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {filteredSessions.map((session) => {
+            const isOnline = session.delivery_mode === 'online';
+            const isExpanded = expandedSessionId === session.id;
+            const activeTab = sessionTab[session.id] || 'overview';
+            const mySubmission = isScholar
+              ? (session.submissions || []).find((s) => s.scholar_id === currentUser?.id)
+              : null;
+            const myAttendance = isScholar
+              ? (session.attendance || []).find((a) => a.scholar_id === currentUser?.id)
+              : null;
+
+            return (
+              <article
+                key={session.id}
+                className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden"
+              >
+                {/* Session Header Card */}
+                <div className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div className="space-y-2 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                          isOnline
+                            ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800'
+                            : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800'
+                        }`}
+                      >
+                        {isOnline ? <Video size={11} /> : <MapPin size={11} />}
+                        {isOnline ? 'Online · Live Room (Under Dev)' : 'Face-to-Face'}
+                      </span>
+                      <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-blue-50 text-blue-900 dark:bg-blue-950 dark:text-yellow-400">
+                        {session.program_name}
+                      </span>
+                      <span
+                        className={`px-2.5 py-1 rounded-full text-[10px] font-black ${
+                          session.status === 'Completed'
+                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                            : session.status === 'Cancelled'
+                              ? 'bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300'
+                              : 'bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                        }`}
+                      >
+                        {session.status}
+                      </span>
+                    </div>
+
+                    <h3 className="text-base font-black text-slate-900 dark:text-white">
+                      {session.title}
+                    </h3>
+
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-500 dark:text-slate-400 font-medium">
+                      <span className="inline-flex items-center gap-1">
+                        <Calendar size={13} />
+                        {formatDateTime(session.scheduled_at)}
+                      </span>
+                      {isOnline ? (
+                        <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300 font-semibold">
+                          <Wrench size={13} /> Live Room (Under Development)
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-200 font-semibold">
+                          <MapPin size={13} /> {session.venue || 'Venue TBA'}
+                        </span>
+                      )}
+                      <span className="inline-flex items-center gap-1">
+                        <Users size={13} /> {session.scholar_count} Scholar{session.scholar_count === 1 ? '' : 's'}
+                      </span>
+                      {session.has_assignment && (
+                        <span className="inline-flex items-center gap-1 text-blue-800 dark:text-yellow-400 font-semibold">
+                          <FileText size={13} /> Assignment ({session.submission_count} submitted)
+                        </span>
+                      )}
+                    </div>
+
+                    {session.cohorts?.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        {session.cohorts.map((c) => (
+                          <span
+                            key={c.id}
+                            className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-300"
+                          >
+                            {c.name}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openSession(session)}
+                      className={buttonClass}
+                    >
+                      <span>{isExpanded ? 'Hide Workspace' : canManage ? 'Manage Session' : 'Open Session'}</span>
+                      {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Expanded Interactive Workspace */}
+                {isExpanded && (
+                  <div className="border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/30 p-5 space-y-5">
+                    {/* Sub-tabs */}
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex flex-wrap gap-2">
+                        {[
+                          { id: 'overview', label: 'Details & Materials', icon: Paperclip },
+                          { id: 'attendance', label: `Attendance (${session.attendance_summary?.present || 0}/${session.scholar_count})`, icon: ClipboardCheck },
+                          { id: 'assignment', label: `Assignment & Feedback (${session.submission_count})`, icon: MessageSquare }
+                        ].map((tab) => {
+                          const Icon = tab.icon;
+                          const selected = activeTab === tab.id;
+                          return (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => setSessionTab((p) => ({ ...p, [session.id]: tab.id }))}
+                              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
+                                selected
+                                  ? 'bg-blue-900 text-white dark:bg-yellow-400 dark:text-slate-950 shadow-sm'
+                                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:border-blue-300'
+                              }`}
+                            >
+                              <Icon size={14} />
+                              <span>{tab.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {canManage && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {session.status !== 'Completed' && (
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => updateSessionStatus(session.id, 'Completed')}
+                              className={quietButtonClass}
+                            >
+                              Mark Completed
+                            </button>
+                          )}
+                          {session.status !== 'Cancelled' && (
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => updateSessionStatus(session.id, 'Cancelled')}
+                              className={quietButtonClass}
+                            >
+                              Cancel Session
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => deleteSession(session.id)}
+                            className="inline-flex items-center gap-1 rounded-xl border border-red-200 dark:border-red-900/50 px-3 py-2 text-xs font-bold text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                          >
+                            <Trash2 size={13} /> Delete
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* TAB 1: Overview, Reference Materials, and Online Email Reminders */}
+                    {activeTab === 'overview' && (
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+                          <h4 className="text-xs font-black uppercase tracking-wider text-slate-400">
+                            Session Overview
+                          </h4>
+                          <p className="text-sm font-semibold text-slate-800 dark:text-slate-100 whitespace-pre-wrap">
+                            {session.goal}
+                          </p>
+                          {session.notes && (
+                            <p className="text-xs text-slate-600 dark:text-slate-400 whitespace-pre-wrap border-t border-slate-100 dark:border-slate-800 pt-2.5">
+                              {session.notes}
+                            </p>
+                          )}
+
+                          {isOnline ? (
+                            <div className="rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-950/30 p-3 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
+                              <Wrench size={15} className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                              <div>
+                                <p className="font-black">Online Live Room — Under Development</p>
+                                <p className="mt-0.5">
+                                  Live video room integration is currently under development. All materials, attendance, assignments, feedback, and automatic email reminders are active.
+                                </p>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3 text-xs flex items-center gap-2 text-slate-700 dark:text-slate-200 font-semibold">
+                              <MapPin size={15} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                              <span>Venue: {session.venue || 'Not specified'}</span>
+                            </div>
+                          )}
+
+                          {/* Online Email Reminders Status Panel */}
+                          {isOnline && canManage && (
+                            <div className="rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/50 dark:bg-indigo-950/20 p-3.5 space-y-2.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1.5 text-xs font-black text-indigo-900 dark:text-indigo-200">
+                                  <Mail size={14} /> Automatic Email Reminders
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={saving}
+                                  onClick={() => triggerManualReminder(session.id)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white text-[11px] font-bold"
+                                >
+                                  <Bell size={12} /> Send Email Now
+                                </button>
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                                <div className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-indigo-100 dark:border-indigo-900/50">
+                                  <p className="font-bold text-slate-700 dark:text-slate-200">1 Day Before Reminder</p>
+                                  <p className={`mt-0.5 font-semibold ${session.reminder_day_before_sent ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                                    {session.reminder_day_before_sent
+                                      ? `Sent · ${formatDateTime(session.reminder_day_before_sent_at)}`
+                                      : session.scheduled_at
+                                        ? `Auto-scheduled · ${formatDateTime(new Date(new Date(session.scheduled_at).getTime() - 86400000))}`
+                                        : 'Scheduled automatically'}
+                                  </p>
+                                </div>
+                                <div className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-indigo-100 dark:border-indigo-900/50">
+                                  <p className="font-bold text-slate-700 dark:text-slate-200">Exact-Time Reminder</p>
+                                  <p className={`mt-0.5 font-semibold ${session.reminder_exact_time_sent ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                                    {session.reminder_exact_time_sent
+                                      ? `Sent · ${formatDateTime(session.reminder_exact_time_sent_at)}`
+                                      : `Auto-scheduled · ${formatDateTime(session.scheduled_at)}`}
+                                  </p>
+                                </div>
+                              </div>
+                              {session.reminder_logs?.length > 0 && (
+                                <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                                  Last dispatch: {session.reminder_logs[session.reminder_logs.length - 1].type.replace('_', ' ')} to{' '}
+                                  {session.reminder_logs[session.reminder_logs.length - 1].recipientsCount} scholar(s) on{' '}
+                                  {formatDateTime(session.reminder_logs[session.reminder_logs.length - 1].sentAt)}
+                                </p>
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Reference Materials Box */}
+                        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <h4 className="text-xs font-black uppercase tracking-wider text-slate-400">
+                              Reference Materials ({session.reference_materials?.length || 0})
+                            </h4>
+                            {canManage && (
+                              <label className={`${quietButtonClass} cursor-pointer`}>
+                                <Upload size={13} />
+                                <span>Upload Material</span>
+                                <input
+                                  type="file"
+                                  className="hidden"
+                                  accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.csv,.png,.jpg,.jpeg,.zip"
+                                  onChange={(e) => {
+                                    const chosen = e.target.files?.[0];
+                                    if (chosen) uploadSessionFile(session.id, chosen, 'reference');
+                                    e.target.value = '';
+                                  }}
+                                />
+                              </label>
+                            )}
+                          </div>
+
+                          {!(session.reference_materials || []).length ? (
+                            <p className="text-xs text-slate-400 py-6 text-center border border-dashed border-slate-200 dark:border-slate-800 rounded-xl">
+                              No reference materials uploaded yet.
+                            </p>
+                          ) : (
+                            <div className="space-y-2">
+                              {session.reference_materials.map((mat) => (
+                                <div
+                                  key={mat.id}
+                                  className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800"
+                                >
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-bold text-slate-800 dark:text-white truncate">
+                                      {mat.file_name}
+                                    </p>
+                                    <p className="text-[10px] text-slate-400">{formatFileSize(mat.file_size)}</p>
+                                  </div>
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        downloadFile(`/api/program/mentorship-sessions/materials/${mat.id}/download`, mat.file_name)
+                                      }
+                                      className={quietButtonClass}
+                                    >
+                                      <ArrowDownToLine size={13} /> Download
+                                    </button>
+                                    {canManage && (
+                                      <button
+                                        type="button"
+                                        onClick={() => deleteMaterial(session.id, mat.id)}
+                                        className="p-2 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30"
+                                        title="Remove file"
+                                      >
+                                        <Trash2 size={14} />
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* TAB 2: Attendance */}
+                    {activeTab === 'attendance' && (
+                      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-4">
+                        {isScholar ? (
+                          <div className="text-xs space-y-2">
+                            <p className="font-black uppercase tracking-wider text-slate-400">Your Attendance Status</p>
+                            {myAttendance ? (
+                              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 flex items-center justify-between">
+                                <span className="font-bold text-slate-800 dark:text-white capitalize">
+                                  Status: {myAttendance.status}
+                                </span>
+                                {myAttendance.notes && (
+                                  <span className="text-slate-500">{myAttendance.notes}</span>
+                                )}
+                              </div>
+                            ) : (
+                              <p className="text-slate-500">Attendance has not been recorded yet for this session.</p>
+                            )}
+                          </div>
+                        ) : (
+                          <>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <h4 className="text-sm font-black text-slate-900 dark:text-white">
+                                  Session Attendance ({session.scholars?.length || 0} Scholars)
+                                </h4>
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                  Present: {session.attendance_summary?.present || 0} · Late: {session.attendance_summary?.late || 0} · Absent: {session.attendance_summary?.absent || 0} · Excused: {session.attendance_summary?.excused || 0}
+                                </p>
+                              </div>
+                              <div className="flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => markAllAttendance(session, 'present')}
+                                  className={quietButtonClass}
+                                >
+                                  Mark All Present
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={saving}
+                                  onClick={() => saveAttendance(session)}
+                                  className={buttonClass}
+                                >
+                                  {saving && <LoaderCircle size={14} className="animate-spin" />}
+                                  <span>Save Attendance</span>
+                                </button>
+                              </div>
+                            </div>
+
+                            {!(session.scholars || []).length ? (
+                              <p className="text-xs text-slate-400 py-6 text-center">
+                                No scholars are enrolled in the selected cohorts for this session.
+                              </p>
+                            ) : (
+                              <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+                                {session.scholars.map((scholar) => {
+                                  const row = attendanceDrafts[session.id]?.[scholar.id] || { status: 'present', notes: '' };
+                                  return (
+                                    <div
+                                      key={scholar.id}
+                                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800"
+                                    >
+                                      <div className="min-w-0">
+                                        <p className="text-xs font-bold text-slate-800 dark:text-white truncate">
+                                          {scholar.name}
+                                        </p>
+                                        <p className="text-[10px] text-slate-400 truncate">
+                                          {scholar.email}{scholar.cohort_name ? ` · ${scholar.cohort_name}` : ''}
+                                        </p>
+                                      </div>
+
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        {['present', 'late', 'absent', 'excused'].map((st) => (
+                                          <button
+                                            key={st}
+                                            type="button"
+                                            onClick={() =>
+                                              setAttendanceDrafts((prev) => ({
+                                                ...prev,
+                                                [session.id]: {
+                                                  ...(prev[session.id] || {}),
+                                                  [scholar.id]: { ...row, status: st }
+                                                }
+                                              }))
+                                            }
+                                            className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase transition-colors ${
+                                              row.status === st
+                                                ? st === 'present'
+                                                  ? 'bg-emerald-600 text-white'
+                                                  : st === 'late'
+                                                    ? 'bg-amber-500 text-white'
+                                                    : st === 'absent'
+                                                      ? 'bg-red-600 text-white'
+                                                      : 'bg-blue-700 text-white'
+                                                : 'bg-white dark:bg-slate-900 text-slate-500 border border-slate-200 dark:border-slate-700'
+                                            }`}
+                                          >
+                                            {st}
+                                          </button>
+                                        ))}
+                                        <input
+                                          type="text"
+                                          placeholder="Note (optional)"
+                                          value={row.notes || ''}
+                                          onChange={(e) =>
+                                            setAttendanceDrafts((prev) => ({
+                                              ...prev,
+                                              [session.id]: {
+                                                ...(prev[session.id] || {}),
+                                                [scholar.id]: { ...row, notes: e.target.value }
+                                              }
+                                            }))
+                                          }
+                                          className="w-36 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] text-slate-700 dark:text-slate-200 outline-none"
+                                        />
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
+
+                    {/* TAB 3: Optional Assignment, Scholar Uploads & Feedback */}
+                    {activeTab === 'assignment' && (
+                      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-4">
+                        {!session.has_assignment ? (
+                          canManage ? (
+                            <div className="space-y-3">
+                              <div>
+                                <h4 className="text-sm font-black text-slate-900 dark:text-white">
+                                  No Assignment Attached Yet (Optional)
+                                </h4>
+                                <p className="text-xs text-slate-500 dark:text-slate-400">
+                                  Add an optional assignment below so scholars can upload their work and receive your feedback (marking is optional).
+                                </p>
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <input
+                                  type="text"
+                                  placeholder="Assignment Title"
+                                  value={assignmentSetupDraft[session.id]?.title || ''}
+                                  onChange={(e) =>
+                                    setAssignmentSetupDraft((p) => ({
+                                      ...p,
+                                      [session.id]: { ...(p[session.id] || {}), title: e.target.value }
+                                    }))
+                                  }
+                                  className={inputClass}
+                                />
+                                <input
+                                  type="datetime-local"
+                                  value={assignmentSetupDraft[session.id]?.due_date || ''}
+                                  onChange={(e) =>
+                                    setAssignmentSetupDraft((p) => ({
+                                      ...p,
+                                      [session.id]: { ...(p[session.id] || {}), due_date: e.target.value }
+                                    }))
+                                  }
+                                  className={inputClass}
+                                />
+                                <textarea
+                                  rows={2}
+                                  placeholder="Assignment instructions..."
+                                  value={assignmentSetupDraft[session.id]?.instructions || ''}
+                                  onChange={(e) =>
+                                    setAssignmentSetupDraft((p) => ({
+                                      ...p,
+                                      [session.id]: { ...(p[session.id] || {}), instructions: e.target.value }
+                                    }))
+                                  }
+                                  className={`${inputClass} sm:col-span-2`}
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                disabled={saving}
+                                onClick={() => enableAssignmentForSession(session)}
+                                className={buttonClass}
+                              >
+                                <Plus size={14} /> Add Assignment to Session
+                              </button>
+                            </div>
+                          ) : (
+                            <p className="text-xs text-slate-500 py-4 text-center">
+                              No assignment was attached to this mentorship session.
+                            </p>
+                          )
+                        ) : (
+                          <>
+                            {/* Assignment Header & Handout Files */}
+                            <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+                              <div className="space-y-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <h4 className="text-sm font-black text-slate-900 dark:text-white">
+                                    {session.assignment_title || `${session.program_name} Assignment`}
+                                  </h4>
+                                  <span className="px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950 text-blue-900 dark:text-yellow-400 text-[10px] font-bold">
+                                    {session.assignment_grading_optional
+                                      ? `Optional Marking (Max ${session.assignment_max_score || 100})`
+                                      : `Graded (Max ${session.assignment_max_score || 100})`}
+                                  </span>
+                                </div>
+                                {session.assignment_due_date && (
+                                  <p className="text-xs text-slate-500 flex items-center gap-1">
+                                    <Clock size={12} /> Due: {formatDateTime(session.assignment_due_date)}
+                                  </p>
+                                )}
+                                {session.assignment_instructions && (
+                                  <p className="text-xs text-slate-600 dark:text-slate-300 whitespace-pre-wrap pt-1">
+                                    {session.assignment_instructions}
+                                  </p>
+                                )}
+                              </div>
+
+                              {canManage && (
+                                <label className={`${quietButtonClass} cursor-pointer`}>
+                                  <Upload size={13} />
+                                  <span>Upload Assignment File</span>
+                                  <input
+                                    type="file"
+                                    className="hidden"
+                                    accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.csv,.png,.jpg,.jpeg,.zip"
+                                    onChange={(e) => {
+                                      const chosen = e.target.files?.[0];
+                                      if (chosen) uploadSessionFile(session.id, chosen, 'assignment_brief');
+                                      e.target.value = '';
+                                    }}
+                                  />
+                                </label>
+                              )}
+                            </div>
+
+                            {session.assignment_materials?.length > 0 && (
+                              <div className="flex flex-wrap gap-2">
+                                {session.assignment_materials.map((file) => (
+                                  <div
+                                    key={file.id}
+                                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs"
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        downloadFile(`/api/program/mentorship-sessions/materials/${file.id}/download`, file.file_name)
+                                      }
+                                      className="inline-flex items-center gap-1.5 font-bold text-blue-900 dark:text-yellow-400 hover:underline"
+                                    >
+                                      <ArrowDownToLine size={13} />
+                                      <span>{file.file_name}</span>
+                                    </button>
+                                    {canManage && (
+                                      <button
+                                        type="button"
+                                        onClick={() => deleteMaterial(session.id, file.id)}
+                                        className="text-slate-400 hover:text-red-500 ml-1"
+                                      >
+                                        <Trash2 size={12} />
+                                      </button>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
+                            {/* Scholar Submission Form */}
+                            {isScholar && (
+                              <div className="space-y-3 pt-2">
+                                {mySubmission && (
+                                  <div className="p-3.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 space-y-2 text-xs">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <span className="font-black text-emerald-800 dark:text-emerald-300">
+                                        Your Submission ({mySubmission.status})
+                                      </span>
+                                      <span className="text-[11px] text-slate-500">
+                                        Submitted {formatDateTime(mySubmission.submitted_at)}
+                                      </span>
+                                    </div>
+                                    {mySubmission.file_name && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          downloadFile(
+                                            `/api/program/mentorship-sessions/submissions/${mySubmission.id}/download`,
+                                            mySubmission.file_name
+                                          )
+                                        }
+                                        className={quietButtonClass}
+                                      >
+                                        <ArrowDownToLine size={13} /> {mySubmission.file_name}
+                                      </button>
+                                    )}
+                                    {mySubmission.notes && (
+                                      <p className="text-slate-700 dark:text-slate-200 whitespace-pre-wrap">{mySubmission.notes}</p>
+                                    )}
+                                    {(mySubmission.feedback || mySubmission.score !== null) && (
+                                      <div className="mt-2 p-3 rounded-xl bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-900 space-y-1">
+                                        <p className="text-[11px] font-black uppercase text-blue-900 dark:text-yellow-400">
+                                          Teacher Feedback
+                                          {mySubmission.score !== null && ` · Mark: ${mySubmission.score}/${session.assignment_max_score || 100}`}
+                                        </p>
+                                        <p className="text-slate-700 dark:text-slate-200 whitespace-pre-wrap">
+                                          {mySubmission.feedback || 'Reviewed'}
+                                        </p>
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+
+                                <form
+                                  onSubmit={(e) => handleScholarSubmitAssignment(e, session.id)}
+                                  className="space-y-3 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800"
+                                >
+                                  <p className="text-xs font-black text-slate-800 dark:text-white">
+                                    {mySubmission ? 'Update / Resubmit Assignment' : 'Upload Your Assignment'}
+                                  </p>
+                                  <input
+                                    type="file"
+                                    accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.csv,.png,.jpg,.jpeg,.zip"
+                                    onChange={(e) =>
+                                      setScholarSubmitDrafts((p) => ({
+                                        ...p,
+                                        [session.id]: { ...(p[session.id] || {}), file: e.target.files?.[0] || null }
+                                      }))
+                                    }
+                                    className={inputClass}
+                                  />
+                                  <textarea
+                                    rows={2}
+                                    placeholder="Write notes or your assignment answer (optional if uploading a file)..."
+                                    value={scholarSubmitDrafts[session.id]?.notes || ''}
+                                    onChange={(e) =>
+                                      setScholarSubmitDrafts((p) => ({
+                                        ...p,
+                                        [session.id]: { ...(p[session.id] || {}), notes: e.target.value }
+                                      }))
+                                    }
+                                    className={inputClass}
+                                  />
+                                  <button type="submit" disabled={saving} className={buttonClass}>
+                                    <Send size={13} /> {mySubmission ? 'Resubmit Assignment' : 'Submit Assignment'}
+                                  </button>
+                                </form>
+                              </div>
+                            )}
+
+                            {/* Teacher View: Uploaded Scholar Assignments & Feedback / Optional Marking */}
+                            {canManage && (
+                              <div className="space-y-3">
+                                <h5 className="text-xs font-black uppercase tracking-wider text-slate-400">
+                                  Scholar Submissions &amp; Feedback ({session.submissions?.length || 0} uploaded)
+                                </h5>
+
+                                {!(session.submissions || []).length ? (
+                                  <p className="text-xs text-slate-400 py-6 text-center border border-dashed border-slate-200 dark:border-slate-800 rounded-xl">
+                                    No scholars have uploaded this assignment yet. Once scholars submit, you can view/download their work and give feedback (with an optional mark) here.
+                                  </p>
+                                ) : (
+                                  <div className="space-y-3">
+                                    {session.submissions.map((sub) => {
+                                      const draft = feedbackDrafts[sub.id] || {
+                                        score: sub.score ?? '',
+                                        feedback: sub.feedback || ''
+                                      };
+                                      return (
+                                        <div
+                                          key={sub.id}
+                                          className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 space-y-3"
+                                        >
+                                          <div className="flex flex-wrap items-start justify-between gap-2">
+                                            <div>
+                                              <p className="text-sm font-bold text-slate-900 dark:text-white">
+                                                {sub.scholar_name}
+                                              </p>
+                                              <p className="text-[11px] text-slate-500">
+                                                {sub.scholar_email} · Submitted {formatDateTime(sub.submitted_at)}
+                                              </p>
+                                            </div>
+                                            <span
+                                              className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                                                sub.status === 'graded' || sub.status === 'reviewed'
+                                                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                                                  : 'bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                                              }`}
+                                            >
+                                              {sub.status}
+                                              {sub.score !== null ? ` · ${sub.score}/${session.assignment_max_score || 100}` : ''}
+                                            </span>
+                                          </div>
+
+                                          {sub.notes && (
+                                            <p className="text-xs text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 p-3 rounded-lg border border-slate-100 dark:border-slate-800 whitespace-pre-wrap">
+                                              {sub.notes}
+                                            </p>
+                                          )}
+
+                                          {sub.file_name && (
+                                            <div>
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  downloadFile(
+                                                    `/api/program/mentorship-sessions/submissions/${sub.id}/download`,
+                                                    sub.file_name
+                                                  )
+                                                }
+                                                className={quietButtonClass}
+                                              >
+                                                <ArrowDownToLine size={13} /> Download Scholar Upload: {sub.file_name}
+                                              </button>
+                                            </div>
+                                          )}
+
+                                          {/* Feedback & Optional Mark Controls */}
+                                          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 pt-2 border-t border-slate-200/70 dark:border-slate-700">
+                                            <label className="block sm:col-span-1">
+                                              <span className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                                                Mark (Optional / {session.assignment_max_score || 100})
+                                              </span>
+                                              <input
+                                                type="number"
+                                                min="0"
+                                                max={session.assignment_max_score || 100}
+                                                step="any"
+                                                placeholder="Optional"
+                                                value={draft.score}
+                                                onChange={(e) =>
+                                                  setFeedbackDrafts((p) => ({
+                                                    ...p,
+                                                    [sub.id]: { ...draft, score: e.target.value }
+                                                  }))
+                                                }
+                                                className={inputClass}
+                                              />
+                                            </label>
+                                            <label className="block sm:col-span-3">
+                                              <span className="mb-1 block text-[10px] font-bold uppercase text-slate-400">
+                                                Feedback to Scholar
+                                              </span>
+                                              <div className="flex flex-col sm:flex-row gap-2">
+                                                <input
+                                                  type="text"
+                                                  placeholder="Write constructive feedback..."
+                                                  value={draft.feedback}
+                                                  onChange={(e) =>
+                                                    setFeedbackDrafts((p) => ({
+                                                      ...p,
+                                                      [sub.id]: { ...draft, feedback: e.target.value }
+                                                    }))
+                                                  }
+                                                  className={inputClass}
+                                                />
+                                                <button
+                                                  type="button"
+                                                  disabled={saving}
+                                                  onClick={() => saveSubmissionFeedback(session.id, sub.id)}
+                                                  className={`${buttonClass} shrink-0`}
+                                                >
+                                                  <Send size={13} /> Send Feedback
+                                                </button>
+                                              </div>
+                                            </label>
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

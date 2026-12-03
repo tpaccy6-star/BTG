@@ -781,6 +781,289 @@ export const ProgramAttachment = sequelize.define('ProgramAttachment', {
   }
 });
 
+export const MentorshipSession = sequelize.define('MentorshipSession', {
+  id: {
+    type: DataTypes.UUID,
+    defaultValue: DataTypes.UUIDV4,
+    primaryKey: true
+  },
+  createdById: {
+    type: DataTypes.UUID,
+    allowNull: false,
+    field: 'created_by_id'
+  },
+  mentorName: {
+    type: DataTypes.STRING(150),
+    allowNull: false,
+    field: 'mentor_name'
+  },
+  programName: {
+    type: DataTypes.STRING(160),
+    allowNull: false,
+    field: 'program_name'
+  },
+  title: {
+    type: DataTypes.STRING(200),
+    allowNull: false
+  },
+  goal: {
+    type: DataTypes.TEXT,
+    allowNull: false
+  },
+  notes: {
+    type: DataTypes.TEXT,
+    allowNull: true
+  },
+  deliveryMode: {
+    type: DataTypes.STRING(20),
+    allowNull: false,
+    defaultValue: 'face_to_face',
+    field: 'delivery_mode' // 'face_to_face' | 'online'
+  },
+  venue: {
+    type: DataTypes.STRING(255),
+    allowNull: true
+  },
+  scheduledAt: {
+    type: DataTypes.DATE,
+    allowNull: true,
+    field: 'scheduled_at'
+  },
+  cohortIdsJson: {
+    type: DataTypes.TEXT,
+    allowNull: false,
+    defaultValue: '[]',
+    field: 'cohort_ids_json'
+  },
+  scholarIdsJson: {
+    type: DataTypes.TEXT,
+    allowNull: false,
+    defaultValue: '[]',
+    field: 'scholar_ids_json'
+  },
+  hasAssignment: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false,
+    field: 'has_assignment'
+  },
+  assignmentTitle: {
+    type: DataTypes.STRING(200),
+    allowNull: true,
+    field: 'assignment_title'
+  },
+  assignmentInstructions: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+    field: 'assignment_instructions'
+  },
+  assignmentDueDate: {
+    type: DataTypes.DATE,
+    allowNull: true,
+    field: 'assignment_due_date'
+  },
+  assignmentGradingOptional: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: true,
+    field: 'assignment_grading_optional'
+  },
+  assignmentMaxScore: {
+    type: DataTypes.INTEGER,
+    allowNull: true,
+    defaultValue: 100,
+    field: 'assignment_max_score'
+  },
+  status: {
+    type: DataTypes.STRING(20),
+    allowNull: false,
+    defaultValue: 'Scheduled' // 'Scheduled' | 'Completed' | 'Cancelled'
+  },
+  reminderDayBeforeSent: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false,
+    field: 'reminder_day_before_sent'
+  },
+  reminderDayBeforeSentAt: {
+    type: DataTypes.DATE,
+    allowNull: true,
+    field: 'reminder_day_before_sent_at'
+  },
+  reminderExactTimeSent: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false,
+    field: 'reminder_exact_time_sent'
+  },
+  reminderExactTimeSentAt: {
+    type: DataTypes.DATE,
+    allowNull: true,
+    field: 'reminder_exact_time_sent_at'
+  },
+  reminderLogsJson: {
+    type: DataTypes.TEXT,
+    allowNull: false,
+    defaultValue: '[]',
+    field: 'reminder_logs_json'
+  }
+}, { ...programTimestamps, tableName: 'mentorship_sessions' });
+
+export const MentorshipMaterial = sequelize.define('MentorshipMaterial', {
+  id: {
+    type: DataTypes.UUID,
+    defaultValue: DataTypes.UUIDV4,
+    primaryKey: true
+  },
+  sessionId: {
+    type: DataTypes.UUID,
+    allowNull: false,
+    field: 'session_id'
+  },
+  uploadedById: {
+    type: DataTypes.UUID,
+    allowNull: false,
+    field: 'uploaded_by_id'
+  },
+  category: {
+    type: DataTypes.STRING(30),
+    allowNull: false,
+    defaultValue: 'reference' // 'reference' | 'assignment_brief'
+  },
+  fileName: {
+    type: DataTypes.STRING(255),
+    allowNull: false,
+    field: 'file_name'
+  },
+  storageKey: {
+    type: DataTypes.STRING(120),
+    allowNull: false,
+    unique: true,
+    field: 'storage_key'
+  },
+  contentType: {
+    type: DataTypes.STRING(120),
+    allowNull: false,
+    field: 'content_type'
+  },
+  fileSize: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+    field: 'file_size'
+  }
+}, { ...programTimestamps, tableName: 'mentorship_materials' });
+
+export const MentorshipAttendance = sequelize.define('MentorshipAttendance', {
+  id: {
+    type: DataTypes.UUID,
+    defaultValue: DataTypes.UUIDV4,
+    primaryKey: true
+  },
+  sessionId: {
+    type: DataTypes.UUID,
+    allowNull: false,
+    field: 'session_id'
+  },
+  scholarId: {
+    type: DataTypes.UUID,
+    allowNull: false,
+    field: 'scholar_id'
+  },
+  status: {
+    type: DataTypes.STRING(20),
+    allowNull: false,
+    defaultValue: 'present' // 'present' | 'late' | 'absent' | 'excused'
+  },
+  notes: {
+    type: DataTypes.STRING(300),
+    allowNull: true
+  },
+  markedById: {
+    type: DataTypes.UUID,
+    allowNull: true,
+    field: 'marked_by_id'
+  }
+}, {
+  ...programTimestamps,
+  tableName: 'mentorship_attendance',
+  indexes: [{ unique: true, fields: ['session_id', 'scholar_id'] }]
+});
+
+export const MentorshipSubmission = sequelize.define('MentorshipSubmission', {
+  id: {
+    type: DataTypes.UUID,
+    defaultValue: DataTypes.UUIDV4,
+    primaryKey: true
+  },
+  sessionId: {
+    type: DataTypes.UUID,
+    allowNull: false,
+    field: 'session_id'
+  },
+  scholarId: {
+    type: DataTypes.UUID,
+    allowNull: false,
+    field: 'scholar_id'
+  },
+  fileName: {
+    type: DataTypes.STRING(255),
+    allowNull: true,
+    field: 'file_name'
+  },
+  storageKey: {
+    type: DataTypes.STRING(120),
+    allowNull: true,
+    field: 'storage_key'
+  },
+  contentType: {
+    type: DataTypes.STRING(120),
+    allowNull: true,
+    field: 'content_type'
+  },
+  fileSize: {
+    type: DataTypes.INTEGER,
+    allowNull: true,
+    field: 'file_size'
+  },
+  notes: {
+    type: DataTypes.TEXT,
+    allowNull: true
+  },
+  score: {
+    type: DataTypes.FLOAT,
+    allowNull: true
+  },
+  feedback: {
+    type: DataTypes.TEXT,
+    allowNull: true
+  },
+  status: {
+    type: DataTypes.STRING(20),
+    allowNull: false,
+    defaultValue: 'submitted' // 'submitted' | 'reviewed' | 'graded'
+  },
+  submittedAt: {
+    type: DataTypes.DATE,
+    allowNull: false,
+    defaultValue: DataTypes.NOW,
+    field: 'submitted_at'
+  },
+  reviewedAt: {
+    type: DataTypes.DATE,
+    allowNull: true,
+    field: 'reviewed_at'
+  },
+  reviewedById: {
+    type: DataTypes.UUID,
+    allowNull: true,
+    field: 'reviewed_by_id'
+  }
+}, {
+  ...programTimestamps,
+  tableName: 'mentorship_submissions',
+  indexes: [{ unique: true, fields: ['session_id', 'scholar_id'] }]
+});
+
 // --- Associations ---
 User.hasMany(Submission, { foreignKey: 'scholarId', as: 'submissions' });
 Submission.belongsTo(User, { foreignKey: 'scholarId', as: 'scholar' });
@@ -837,8 +1120,25 @@ ProgramAssistance.belongsTo(User, { foreignKey: 'beneficiaryId', as: 'beneficiar
 User.hasMany(ProgramSupportRequest, { foreignKey: 'beneficiaryId', as: 'supportRequests' });
 ProgramSupportRequest.belongsTo(User, { foreignKey: 'beneficiaryId', as: 'beneficiary' });
 
+User.hasMany(MentorshipSession, { foreignKey: 'createdById', as: 'createdMentorshipSessions' });
+MentorshipSession.belongsTo(User, { foreignKey: 'createdById', as: 'createdBy' });
+
+MentorshipSession.hasMany(MentorshipMaterial, { foreignKey: 'sessionId', as: 'materials', onDelete: 'CASCADE', hooks: true });
+MentorshipMaterial.belongsTo(MentorshipSession, { foreignKey: 'sessionId', as: 'session' });
+MentorshipMaterial.belongsTo(User, { foreignKey: 'uploadedById', as: 'uploadedBy' });
+
+MentorshipSession.hasMany(MentorshipAttendance, { foreignKey: 'sessionId', as: 'attendanceRecords', onDelete: 'CASCADE', hooks: true });
+MentorshipAttendance.belongsTo(MentorshipSession, { foreignKey: 'sessionId', as: 'session' });
+MentorshipAttendance.belongsTo(User, { foreignKey: 'scholarId', as: 'scholar' });
+
+MentorshipSession.hasMany(MentorshipSubmission, { foreignKey: 'sessionId', as: 'submissions', onDelete: 'CASCADE', hooks: true });
+MentorshipSubmission.belongsTo(MentorshipSession, { foreignKey: 'sessionId', as: 'session' });
+MentorshipSubmission.belongsTo(User, { foreignKey: 'scholarId', as: 'scholar' });
+MentorshipSubmission.belongsTo(User, { foreignKey: 'reviewedById', as: 'reviewedBy' });
+
 export default {
   User, Lesson, Submission, Message, Attendance, Announcement, Notification, Cohort,
   ProgramReport, ProgramAcademicResult, ProgramAcademicModule, ProgramModuleTemplate,
-  ProgramFriendlyWeek, ProgramMentorship, ProgramAssistance, ProgramSupportRequest, ProgramAttachment
+  ProgramFriendlyWeek, ProgramMentorship, ProgramAssistance, ProgramSupportRequest, ProgramAttachment,
+  MentorshipSession, MentorshipMaterial, MentorshipAttendance, MentorshipSubmission
 };

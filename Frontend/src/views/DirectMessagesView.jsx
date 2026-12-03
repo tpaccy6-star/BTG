@@ -1,12 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, MessageCircle, Search, Send } from 'lucide-react';
+import { ArrowLeft, Layers, MessageCircle, Search, Send } from 'lucide-react';
 import { io } from 'socket.io-client';
 import { motion } from 'framer-motion';
 
 export default function DirectMessagesView({ currentUser, userRole }) {
+  const isTeacher = userRole === 'teacher';
   const [contacts, setContacts] = useState([]);
+  const [cohortChannels, setCohortChannels] = useState([]);
   const [messages, setMessages] = useState([]);
-  const [activeContactId, setActiveContactId] = useState(userRole === 'mentor' ? null : 'group-all');
+  const [activeContactId, setActiveContactId] = useState(
+    userRole === 'mentor' || userRole === 'teacher' ? null : 'group-all'
+  );
   const [messageInput, setMessageInput] = useState('');
   const [contactSearch, setContactSearch] = useState('');
   const [threadSearch, setThreadSearch] = useState('');
@@ -30,31 +34,42 @@ export default function DirectMessagesView({ currentUser, userRole }) {
 
     const loadMessages = async () => {
       try {
-        const [contactsResponse, messagesResponse] = await Promise.all([
+        const [contactsResponse, messagesResponse, cohortsResponse] = await Promise.all([
           fetch('/api/chat/contacts', {
             headers: { Authorization: `Bearer ${token}` }
           }),
           fetch('/api/chat/history', {
             headers: { Authorization: `Bearer ${token}` }
-          })
+          }),
+          fetch('/api/chat/cohorts', {
+            headers: { Authorization: `Bearer ${token}` }
+          }).catch(() => null)
         ]);
         if (!contactsResponse.ok || !messagesResponse.ok) {
           throw new Error('Unable to load messages and contacts.');
         }
 
-        const [contactData, messageData] = await Promise.all([
+        const [contactData, messageData, cohortData] = await Promise.all([
           contactsResponse.json(),
-          messagesResponse.json()
+          messagesResponse.json(),
+          cohortsResponse && cohortsResponse.ok ? cohortsResponse.json() : Promise.resolve([])
         ]);
         if (!active) return;
-        setContacts(contactData);
-        setMessages(messageData);
+        const safeContacts = Array.isArray(contactData) ? contactData : [];
+        const safeCohorts = Array.isArray(cohortData) ? cohortData : [];
+        setContacts(safeContacts);
+        setCohortChannels(safeCohorts);
+        setMessages(Array.isArray(messageData) ? messageData : []);
         const savedChannel = localStorage.getItem('activeChatChannel');
         if (savedChannel) {
           localStorage.removeItem('activeChatChannel');
         }
         setActiveContactId(current => savedChannel || current || (
-          userRole === 'mentor' ? contactData[0]?.id || null : 'group-all'
+          userRole === 'teacher'
+            ? (safeCohorts[0]?.channelId || safeContacts[0]?.id || null)
+            : userRole === 'mentor'
+              ? safeContacts[0]?.id || null
+              : 'group-all'
         ));
       } catch (loadError) {
         console.error('Failed to load direct messages:', loadError);
@@ -76,8 +91,8 @@ export default function DirectMessagesView({ currentUser, userRole }) {
         ? previous
         : [...previous, message]);
       if (message.senderId !== currentUser.id) {
-        const conversationId = message.recipientId === 'group-all'
-          ? 'group-all'
+        const conversationId = message.recipientId === 'group-all' || String(message.recipientId || '').startsWith('cohort-')
+          ? message.recipientId
           : message.senderId;
         if (activeContactIdRef.current !== conversationId) {
           setUnreadCounts(previous => ({
@@ -112,34 +127,55 @@ export default function DirectMessagesView({ currentUser, userRole }) {
     };
   }, [currentUser.id, userRole]);
 
+  const activeCohortChannel = cohortChannels.find(cohort => cohort.channelId === activeContactId);
   const activeContact = contacts.find(contact => contact.id === activeContactId);
-  const contactGroups = userRole === 'mentor'
+  const isCohortActive = Boolean(activeCohortChannel);
+  const canCompose = Boolean(activeContact || activeCohortChannel || (activeContactId === 'group-all' && !isTeacher && userRole !== 'mentor'));
+
+  const visibleCohortChannels = cohortChannels.filter(cohort =>
+    cohort.name.toLowerCase().includes(contactSearch.trim().toLowerCase()) ||
+    String(cohort.university || '').toLowerCase().includes(contactSearch.trim().toLowerCase())
+  );
+
+  const contactGroups = isTeacher
     ? [
         {
-          label: 'Assigned scholars',
-          contacts: contacts.filter(contact => ['scholar', 'beneficiary'].includes(contact.role))
+          label: 'Administrator',
+          contacts: contacts.filter(contact => contact.role === 'admin')
         },
         {
-          label: 'Staff members',
-          contacts: contacts.filter(contact => !['scholar', 'beneficiary'].includes(contact.role))
+          label: 'Individual Scholars',
+          contacts: contacts.filter(contact => ['scholar', 'beneficiary'].includes(contact.role))
         }
       ]
-    : [
+    : userRole === 'mentor'
+      ? [
+          {
+            label: 'Assigned scholars',
+            contacts: contacts.filter(contact => ['scholar', 'beneficiary'].includes(contact.role))
+          },
+          {
+            label: 'Staff members',
+            contacts: contacts.filter(contact => !['scholar', 'beneficiary'].includes(contact.role))
+          }
+        ]
+      : [
           { label: 'People', contacts }
-      ];
-  const conversationMessages = messages.filter(message => activeContactId === 'group-all'
-    ? message.recipientId === 'group-all'
-    : (message.senderId === currentUser.id && message.recipientId === activeContactId) ||
-      (message.senderId === activeContactId && message.recipientId === currentUser.id)
-  );
+        ];
+  const conversationMessages = messages.filter(message => {
+    if (activeContactId === 'group-all') return message.recipientId === 'group-all';
+    if (String(activeContactId || '').startsWith('cohort-')) return message.recipientId === activeContactId;
+    return (message.senderId === currentUser.id && message.recipientId === activeContactId) ||
+      (message.senderId === activeContactId && message.recipientId === currentUser.id);
+  });
   const visibleMessages = conversationMessages.filter(message =>
     message.content.toLowerCase().includes(threadSearch.trim().toLowerCase())
   );
   const conversationSummaries = useMemo(() => {
     const summaries = new Map();
     for (const message of messages) {
-      const conversationId = message.recipientId === 'group-all'
-        ? 'group-all'
+      const conversationId = message.recipientId === 'group-all' || String(message.recipientId || '').startsWith('cohort-')
+        ? message.recipientId
         : message.senderId === currentUser.id
           ? message.recipientId
           : message.senderId;
@@ -170,7 +206,7 @@ export default function DirectMessagesView({ currentUser, userRole }) {
   const handleMessageInput = (event) => {
     const content = event.target.value;
     setMessageInput(content);
-    if (!activeContactId || activeContactId === 'group-all' || !socketRef.current) return;
+    if (!activeContactId || activeContactId === 'group-all' || String(activeContactId).startsWith('cohort-') || !socketRef.current) return;
 
     if (!isTypingRef.current && content.trim()) {
       isTypingRef.current = true;
@@ -238,14 +274,16 @@ export default function DirectMessagesView({ currentUser, userRole }) {
         <div className="border-b border-slate-100 p-6 dark:border-slate-800">
           <h1 className="text-xl font-black tracking-tight text-blue-955 dark:text-white">Messages</h1>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            {userRole === 'mentor'
-              ? 'Message staff and your assigned scholars.'
-              : 'Message anyone in your community or join the group conversation.'}
+            {isTeacher
+              ? 'Message cohorts, individual scholars, or administrators.'
+              : userRole === 'mentor'
+                ? 'Message staff and your assigned scholars.'
+                : 'Message anyone in your community or join the group conversation.'}
           </p>
         </div>
         <div className="flex-1 space-y-4 overflow-y-auto p-4">
           {error && <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">{error}</p>}
-          {userRole !== 'mentor' && (
+          {userRole !== 'mentor' && !isTeacher && (
             <button
               type="button"
               onClick={() => {
@@ -274,16 +312,57 @@ export default function DirectMessagesView({ currentUser, userRole }) {
               )}
             </button>
           )}
-          {contacts.length > 0 && (
+          {(contacts.length > 0 || cohortChannels.length > 0) && (
             <label className="flex items-center gap-2 rounded-xl border border-slate-100 px-3 dark:border-slate-800">
               <Search size={15} className="shrink-0 text-slate-400" />
               <input
                 value={contactSearch}
                 onChange={event => setContactSearch(event.target.value)}
-                placeholder="Search people"
+                placeholder={isTeacher ? 'Search cohorts, scholars, or admin' : 'Search people'}
                 className="min-w-0 flex-1 bg-transparent py-2.5 text-xs outline-none dark:text-white"
               />
             </label>
+          )}
+          {visibleCohortChannels.length > 0 && (isTeacher || ['scholar', 'beneficiary'].includes(userRole)) && (
+            <section>
+              <h2 className="px-3 pb-2 pt-1 text-[10px] font-black uppercase tracking-widest text-slate-400 dark:text-slate-500">
+                {isTeacher ? 'Cohorts' : 'My Cohort Group'}
+              </h2>
+              <div className="space-y-1">
+                {visibleCohortChannels.map(cohort => (
+                  <button
+                    key={cohort.channelId}
+                    type="button"
+                    onClick={() => {
+                      setActiveContactId(cohort.channelId);
+                      setUnreadCounts(previous => ({ ...previous, [cohort.channelId]: 0 }));
+                      setShowContactsOnMobile(false);
+                      setError('');
+                    }}
+                    className={`flex w-full items-center gap-3 rounded-2xl border p-3 text-left transition-colors ${
+                      activeContactId === cohort.channelId
+                        ? 'border-blue-100 bg-blue-50/60 dark:border-blue-900/50 dark:bg-blue-950/30'
+                        : 'border-transparent hover:bg-slate-50 dark:hover:bg-slate-850'
+                    }`}
+                  >
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-yellow-400 font-black text-blue-950 text-xs">
+                      C{cohort.id}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-bold text-blue-955 dark:text-white">{cohort.name}</span>
+                      <span className="mt-0.5 block truncate text-xs text-slate-400 dark:text-slate-500">
+                        {conversationSummaries.get(cohort.channelId)?.content || `${cohort.memberCount} scholars · Cohort group`}
+                      </span>
+                    </span>
+                    {unreadCounts[cohort.channelId] > 0 && (
+                      <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-blue-900 px-1 text-[10px] font-bold text-white">
+                        {unreadCounts[cohort.channelId]}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            </section>
           )}
           {visibleContactGroups.map(group => (
             <section key={group.label}>
@@ -364,22 +443,32 @@ export default function DirectMessagesView({ currentUser, userRole }) {
           <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-blue-900 font-bold text-yellow-400">
             {activeContactId === 'group-all'
               ? 'RH'
-              : activeContact?.avatarUrl
-              ? <img src={activeContact.avatarUrl} alt="" className="h-full w-full object-cover" />
-              : activeContact?.initials || activeContact?.name?.slice(0, 2).toUpperCase() || <MessageCircle size={18} />}
+              : isCohortActive
+                ? `C${activeCohortChannel.id}`
+                : activeContact?.avatarUrl
+                  ? <img src={activeContact.avatarUrl} alt="" className="h-full w-full object-cover" />
+                  : activeContact?.initials || activeContact?.name?.slice(0, 2).toUpperCase() || <MessageCircle size={18} />}
           </div>
           <div className="min-w-0">
             <h2 className="truncate font-black text-blue-955 dark:text-white">
-              {activeContactId === 'group-all' ? 'Community group' : activeContact?.name || 'Select a conversation'}
+              {activeContactId === 'group-all'
+                ? 'Community group'
+                : isCohortActive
+                  ? activeCohortChannel.name
+                  : activeContact?.name || 'Select a conversation'}
             </h2>
             {activeContactId === 'group-all' ? (
               <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Group conversation</p>
+            ) : isCohortActive ? (
+              <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                <Layers size={11} /> Cohort group · {activeCohortChannel.memberCount} scholars
+              </p>
             ) : activeContact && (
               <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                 <span className={`h-1.5 w-1.5 rounded-full ${onlineContactIds.has(activeContact.id) ? 'bg-emerald-500' : 'bg-slate-300'}`} />
                 {onlineContactIds.has(activeContact.id) ? 'Online' : 'Offline'}
                 <span className="normal-case tracking-normal">
-                  · {['scholar', 'beneficiary'].includes(activeContact.role) ? 'Assigned scholar' : activeContact.role}
+                  · {['scholar', 'beneficiary'].includes(activeContact.role) ? 'Scholar' : activeContact.role}
                 </span>
               </p>
             )}
@@ -401,10 +490,12 @@ export default function DirectMessagesView({ currentUser, userRole }) {
           {typingUser && activeContactId !== 'group-all' && (
             <p className="text-xs font-medium italic text-slate-400">{typingUser.userName} is typing...</p>
           )}
-          {!activeContact && activeContactId !== 'group-all' ? (
+          {!canCompose ? (
             <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-slate-400">
               <MessageCircle size={36} />
-              <p className="text-sm font-semibold">Choose a contact to start a conversation.</p>
+              <p className="text-sm font-semibold">
+                {isTeacher ? 'Choose a cohort, scholar, or administrator to start messaging.' : 'Choose a contact to start a conversation.'}
+              </p>
             </div>
           ) : visibleMessages.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center gap-2 text-slate-400">
@@ -444,14 +535,14 @@ export default function DirectMessagesView({ currentUser, userRole }) {
                 sendMessage(event);
               }
             }}
-            placeholder={activeContact || activeContactId === 'group-all' ? 'Write a message... (Enter to send, Shift+Enter for a new line)' : 'Select a contact first'}
-            disabled={!activeContact && activeContactId !== 'group-all'}
+            placeholder={canCompose ? 'Write a message... (Enter to send, Shift+Enter for a new line)' : 'Select a conversation first'}
+            disabled={!canCompose}
             rows={1}
             className="min-h-[50px] max-h-[150px] flex-1 resize-y rounded-2xl border border-slate-100 bg-slate-50 px-4 py-3 text-xs font-medium text-blue-955 placeholder-slate-400 focus:border-blue-900 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
           />
           <button
             type="submit"
-            disabled={(!activeContact && activeContactId !== 'group-all') || !messageInput.trim()}
+            disabled={!canCompose || !messageInput.trim()}
             aria-label="Send message"
             className="rounded-2xl bg-blue-900 p-4 text-white transition-colors hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
           >

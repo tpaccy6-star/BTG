@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  Home, BookOpen, FileText, MessageCircle, Users,
+  Home, BookOpen, FileText, MessageCircle, Users, Layers, Megaphone,
   CheckCircle2, User, PanelLeftClose, PanelLeftOpen, Bell, Sun, Moon, HeartHandshake
 } from 'lucide-react';
 import { AnimatePresence } from 'framer-motion';
@@ -177,6 +177,21 @@ export default function App() {
     }
   }, [isLoggedIn, userRole, currentView]);
 
+  useEffect(() => {
+    if (!isLoggedIn || userRole !== 'teacher') return;
+    const allowedTeacherViews = [
+      'dashboard', 'cohorts', 'mentorship', 'assistance',
+      'announcements', 'chat', 'profile', 'settings'
+    ];
+    if (!allowedTeacherViews.includes(currentView)) {
+      const fallback = ['reports', 'academic-results', 'friendly-weeks'].includes(currentView)
+        ? 'mentorship'
+        : 'dashboard';
+      setCurrentView(fallback);
+      window.location.hash = `#/${fallback}`;
+    }
+  }, [isLoggedIn, userRole, currentView]);
+
   // --- 3. Load curriculum lessons once authenticated ---
   useEffect(() => {
     if (!isLoggedIn) return;
@@ -286,8 +301,16 @@ export default function App() {
         { id: 'chat', icon: MessageCircle, label: 'Chat' },
         { id: 'profile', icon: User, label: 'Profile' }
       ];
+    } else if (userRole === 'teacher') {
+      items = [
+        { id: 'dashboard', icon: Home, label: 'Hub' },
+        { id: 'cohorts', icon: Layers, label: 'Cohorts' },
+        { id: 'mentorship', icon: HeartHandshake, label: 'Mentorship' },
+        { id: 'announcements', icon: Megaphone, label: 'Notices' },
+        { id: 'chat', icon: MessageCircle, label: 'DMs' }
+      ];
     } else {
-      // Teacher/Admin
+      // Admin/Staff
       items = [
         { id: 'dashboard', icon: Home, label: 'Hub' },
         { id: 'academic-results', icon: BookOpen, label: 'Results' },
