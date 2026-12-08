@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { 
-  GraduationCap, Users, Award, Shield, Flame, Building2,
+  GraduationCap, Users, Award, Shield, Flame, Building2, Crown,
   Lock, Mail, AlertCircle, Sparkles,
   Eye, EyeOff, Sun, Moon
 } from 'lucide-react';
@@ -476,7 +476,8 @@ export default function LoginPage({ onLoginSuccess, isDarkMode = false, setIsDar
                     { r: 'mentor', l: 'Mentor Account', email: 'mentor@generationrise.org', i: Users, color: 'text-emerald-700 dark:text-emerald-400 hover:border-emerald-500 hover:bg-emerald-50/25 dark:hover:bg-[#20324a]' },
                     { r: 'teacher', l: 'Teacher Account', email: 'teacher@generationrise.org', i: Award, color: 'text-orange-700 dark:text-orange-400 hover:border-orange-500 hover:bg-orange-50/25 dark:hover:bg-[#20324a]' },
                     { r: 'admin', l: 'Admin Account', email: 'admin@generationrise.org', i: Shield, color: 'text-purple-700 dark:text-purple-400 hover:border-purple-500 hover:bg-purple-50/25 dark:hover:bg-[#20324a]' },
-                    { r: 'collaborator', l: 'School Collaborator', email: 'collaborator@generationrise.org', i: Building2, color: 'text-teal-700 dark:text-teal-400 hover:border-teal-500 hover:bg-teal-50/25 dark:hover:bg-[#20324a]', span: 'sm:col-span-2' }
+                    { r: 'collaborator', l: 'School Collaborator', email: 'collaborator@generationrise.org', i: Building2, color: 'text-teal-700 dark:text-teal-400 hover:border-teal-500 hover:bg-teal-50/25 dark:hover:bg-[#20324a]' },
+                    { r: 'ceo', l: 'CEO Executive', email: 'ceo@generationrise.org', i: Crown, color: 'text-amber-700 dark:text-amber-400 hover:border-amber-500 hover:bg-amber-50/25 dark:hover:bg-[#20324a]' }
                   ].map(preset => {
                     const PresetIcon = preset.i;
                     const isSelected = email === preset.email;

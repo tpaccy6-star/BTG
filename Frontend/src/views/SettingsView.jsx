@@ -423,12 +423,16 @@ export default function SettingsView({ currentUser, userRole, onLogout, onUpdate
       email: userEmail,
       role: userRoleField,
       name: userName,
-      university: (userRoleField === 'scholar' || userRoleField === 'collaborator') ? userUniv : null,
+      university: (userRoleField === 'scholar' || userRoleField === 'collaborator' || userRoleField === 'ceo')
+        ? (userUniv || (userRoleField === 'ceo' ? 'Generation Rise Foundation' : null))
+        : null,
       yearLevel: userRoleField === 'scholar'
         ? userYear
         : userRoleField === 'collaborator'
           ? (userYear || 'School Program Collaborator')
-          : null,
+          : userRoleField === 'ceo'
+            ? (userYear || 'Chief Executive Officer')
+            : null,
       streakDays: parseInt(userStreak, 10) || 0,
       cohortId: userRoleField === 'scholar' && userCohortId ? parseInt(userCohortId, 10) : null,
       assignedMentorId: userRoleField === 'scholar' && userAssignedMentor ? userAssignedMentor : null
@@ -1189,6 +1193,7 @@ export default function SettingsView({ currentUser, userRole, onLogout, onUpdate
                   { id: 'mentor', label: `Mentors (${usersList.filter(u => u.role === 'mentor').length})` },
                   { id: 'teacher', label: `Teachers (${usersList.filter(u => u.role === 'teacher').length})` },
                   { id: 'collaborator', label: `Collaborators (${usersList.filter(u => u.role === 'collaborator').length})` },
+                  { id: 'ceo', label: `CEO (${usersList.filter(u => u.role === 'ceo').length})` },
                   { id: 'admin', label: `Admins (${usersList.filter(u => u.role === 'admin').length})` }
                 ].map((tab) => (
                   <button
@@ -1264,6 +1269,7 @@ export default function SettingsView({ currentUser, userRole, onLogout, onUpdate
                         </td>
                         <td className="px-4 py-3.5">
                           <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                            u.role === 'ceo' ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-300/70 dark:border-amber-700' :
                             u.role === 'admin' ? 'bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 border border-purple-200/70 dark:border-purple-800' :
                             u.role === 'teacher' ? 'bg-orange-50 dark:bg-orange-950/40 text-orange-700 dark:text-orange-300 border border-orange-200/70 dark:border-orange-800' :
                             u.role === 'mentor' ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800' :
@@ -1323,6 +1329,7 @@ export default function SettingsView({ currentUser, userRole, onLogout, onUpdate
                         <p className="text-[11px] text-slate-400 dark:text-slate-500 font-medium truncate">{u.email}</p>
                       </div>
                       <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider shrink-0 ${
+                        u.role === 'ceo' ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300' :
                         u.role === 'admin' ? 'bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300' :
                         u.role === 'teacher' ? 'bg-orange-50 dark:bg-orange-950/40 text-orange-700 dark:text-orange-300' :
                         u.role === 'mentor' ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300' :
@@ -1672,6 +1679,7 @@ export default function SettingsView({ currentUser, userRole, onLogout, onUpdate
                       <option value="mentor">Mentor</option>
                       <option value="teacher">Teacher</option>
                       <option value="collaborator">Collaborator (School Volunteer)</option>
+                      <option value="ceo">CEO (Executive Oversight)</option>
                       <option value="admin">Admin</option>
                     </select>
                   </div>

@@ -6,10 +6,10 @@ import { upload } from '../middleware/upload.js';
 
 const router = express.Router();
 
-// 10. User Directory Route (Admin Only)
+// 10. User Directory Route (Admin & CEO read-only)
 router.get('/', authenticateToken, async (req, res) => {
-  if (req.user.role !== 'admin') {
-    return res.status(403).json({ error: 'Access denied. Administrator privileges required.' });
+  if (!['admin', 'ceo'].includes(req.user.role)) {
+    return res.status(403).json({ error: 'Access denied. Administrator or executive privileges required.' });
   }
   try {
     const users = await User.findAll({

@@ -83,6 +83,7 @@ const io = new Server(server, {
   }
 });
 const communicationStaffRoles = ['admin', 'teacher'];
+const leadershipAndStaffRoles = ['admin', 'teacher', 'mentor', 'collaborator'];
 const onlineSocketCounts = new Map();
 
 io.use(async (socket, next) => {
@@ -169,12 +170,17 @@ const findChatContacts = async (user) => {
   const where = account.role === 'teacher'
     ? {
         id: { [Op.ne]: account.id },
-        role: { [Op.in]: ['scholar', 'mentor', 'collaborator', 'admin'] }
+        role: { [Op.in]: ['scholar', 'mentor', 'collaborator', 'admin', 'ceo'] }
+      }
+    : account.role === 'ceo'
+    ? {
+        id: { [Op.ne]: account.id },
+        role: { [Op.in]: leadershipAndStaffRoles }
       }
     : account.role === 'collaborator'
     ? {
         id: { [Op.ne]: account.id },
-        role: { [Op.in]: communicationStaffRoles }
+        role: { [Op.in]: [...communicationStaffRoles, 'ceo'] }
       }
     : account.role === 'mentor'
     ? { [Op.and]: [
@@ -182,7 +188,7 @@ const findChatContacts = async (user) => {
         {
           [Op.or]: [
             { role: 'scholar', assignedMentorId: account.id },
-            { role: { [Op.in]: communicationStaffRoles } }
+            { role: { [Op.in]: [...communicationStaffRoles, 'ceo'] } }
           ]
         }
       ] }
@@ -204,11 +210,12 @@ const findChatContacts = async (user) => {
 
 const canDirectMessage = (sender, recipient) => (
   sender.id !== recipient.id && (
-    (sender.role === 'teacher' && ['scholar', 'beneficiary', 'mentor', 'collaborator', 'admin'].includes(recipient.role)) ||
-    (sender.role === 'collaborator' && communicationStaffRoles.includes(recipient.role)) ||
+    (sender.role === 'teacher' && ['scholar', 'beneficiary', 'mentor', 'collaborator', 'admin', 'ceo'].includes(recipient.role)) ||
+    (sender.role === 'ceo' && leadershipAndStaffRoles.includes(recipient.role)) ||
+    (sender.role === 'collaborator' && [...communicationStaffRoles, 'ceo'].includes(recipient.role)) ||
     (sender.role === 'mentor' && (
       (['scholar', 'beneficiary'].includes(recipient.role) && recipient.assignedMentorId === sender.id) ||
-      communicationStaffRoles.includes(recipient.role)
+      [...communicationStaffRoles, 'ceo'].includes(recipient.role)
     )) ||
     (['scholar', 'beneficiary'].includes(sender.role) && (
       (recipient.role === 'mentor' && sender.assignedMentorId === recipient.id) ||
@@ -232,7 +239,7 @@ app.get('/api/chat/cohorts', authenticateToken, async (req, res) => {
     const account = await User.findByPk(req.user.id, { attributes: ['id', 'role', 'cohortId'] });
     if (!account) return res.status(404).json({ error: 'User not found.' });
 
-    if (account.role === 'mentor' || account.role === 'collaborator') {
+    if (account.role === 'mentor' || account.role === 'collaborator' || account.role === 'ceo') {
       return res.json([]);
     }
 
@@ -280,7 +287,7 @@ app.get('/api/chat/history', authenticateToken, async (req, res) => {
           { senderId: { [Op.in]: contactIds }, recipientId: req.user.id }
         ]
       : [];
-    if (req.user.role !== 'mentor' && req.user.role !== 'teacher' && req.user.role !== 'collaborator') {
+    if (req.user.role !== 'mentor' && req.user.role !== 'teacher' && req.user.role !== 'collaborator' && req.user.role !== 'ceo') {
       historyConditions.push({ recipientId: 'group-all' });
     }
     if (req.user.role === 'teacher' || req.user.role === 'admin') {
@@ -384,6 +391,9 @@ io.on('connection', (socket) => {
         if (user.role === 'collaborator') {
           return respond({ error: 'Collaborators can communicate with program staff only.' });
         }
+        if (user.role === 'ceo') {
+          return respond({ error: 'CEO messaging is scoped to leadership and staff only.' });
+        }
         if (user.role === 'teacher') {
           return respond({ error: 'Teachers can message cohorts, individual scholars, mentors, collaborators, or administrators only.' });
         }
@@ -393,6 +403,9 @@ io.on('connection', (socket) => {
         }
         if (user.role === 'collaborator') {
           return respond({ error: 'Collaborators can communicate with program staff only.' });
+        }
+        if (user.role === 'ceo') {
+          return respond({ error: 'CEO messaging is scoped to leadership and staff only.' });
         }
         const cohortId = Number(recipientId.replace('cohort-', ''));
         if (!Number.isInteger(cohortId) || cohortId < 1) {
@@ -442,7 +455,8 @@ io.on('connection', (socket) => {
             connectedSocket.id !== socket.id &&
             connectedSocket.data.user.role !== 'mentor' &&
             connectedSocket.data.user.role !== 'teacher' &&
-            connectedSocket.data.user.role !== 'collaborator'
+            connectedSocket.data.user.role !== 'collaborator' &&
+            connectedSocket.data.user.role !== 'ceo'
           ) {
             connectedSocket.emit('newMessage', msg);
           }
@@ -589,6 +603,9 @@ const initApp = async () => {
         await sequelize
           .query(`ALTER TYPE "enum_Users_role" ADD VALUE IF NOT EXISTS 'collaborator';`)
           .catch(() => {});
+        await sequelize
+          .query(`ALTER TYPE "enum_Users_role" ADD VALUE IF NOT EXISTS 'ceo';`)
+          .catch(() => {});
       }
 
       await sequelize.sync();
@@ -605,6 +622,20 @@ const initApp = async () => {
           university: 'Lycee de Kigali',
           yearLevel: 'School Program Collaborator',
           phone: '+250 788 412 900'
+        }).catch(() => {});
+      }
+      // Ensure a demo CEO executive oversight account exists
+      const existingCeo = await User.findOne({ where: { email: 'ceo@generationrise.org' } });
+      if (!existingCeo) {
+        await User.create({
+          email: 'ceo@generationrise.org',
+          passwordHash: bcrypt.hashSync('password123', 10),
+          role: 'ceo',
+          name: 'Claudine Uwimana',
+          initials: 'CU',
+          university: 'Generation Rise Foundation',
+          yearLevel: 'Chief Executive Officer',
+          phone: '+250 788 100 001'
         }).catch(() => {});
       }
       console.log('Database schemas verified.');

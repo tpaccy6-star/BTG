@@ -143,7 +143,9 @@ export default function ProgramWorkspace({
   const defaultView = isTeacher || userRole === 'mentor' ? 'mentorship' : 'academic-results';
   const activeView = availableViews.some((view) => view.id === currentView) ? currentView : defaultView;
   const isScholar = userRole === 'scholar' || userRole === 'beneficiary';
+  const isCeo = userRole === 'ceo';
   const isStaff = ['mentor', 'teacher', 'admin', 'staff'].includes(userRole);
+  const canViewOversight = isStaff || isCeo;
 
   const [records, setRecords] = useState([]);
   const [supportRequests, setSupportRequests] = useState([]);
@@ -200,7 +202,7 @@ export default function ProgramWorkspace({
         setSupportRequests([]);
       }
 
-      if (isStaff && ['friendly-weeks', 'assistance', 'academic-results'].includes(activeView)) {
+      if (canViewOversight && ['friendly-weeks', 'assistance', 'academic-results'].includes(activeView)) {
         try {
           const res = await request('/api/program/beneficiaries');
           if (Array.isArray(res) && res.length > 0) {
@@ -232,7 +234,7 @@ export default function ProgramWorkspace({
     } finally {
       setIsLoading(false);
     }
-  }, [activeView, isStaff, request, loadSupportRequests]);
+  }, [activeView, isStaff, canViewOversight, request, loadSupportRequests]);
 
   useEffect(() => {
     setForm({ ...(emptyForms[activeView] || {}) });
@@ -436,7 +438,8 @@ export default function ProgramWorkspace({
           records={records}
           scholars={scholars}
           currentUser={currentUser}
-          isStaff={isStaff}
+          isStaff={canViewOversight}
+          readOnly={isCeo}
           isLoading={isLoading}
           isSaving={isSaving}
           request={request}
@@ -609,8 +612,8 @@ export default function ProgramWorkspace({
             </form>
           )}
 
-          {/* Staff View of Scholar Support Requests */}
-          {activeView === 'assistance' && isStaff && supportRequests.length > 0 && (
+          {/* Staff & CEO View of Scholar Support Requests */}
+          {activeView === 'assistance' && canViewOversight && supportRequests.length > 0 && (
             <div className="space-y-3 rounded-2xl border border-amber-200/80 bg-amber-50/40 p-4 dark:border-amber-900/50 dark:bg-amber-950/15 sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -661,6 +664,7 @@ export default function ProgramWorkspace({
                       ) : (
                         <span className="text-[11px] text-slate-400">No attachment</span>
                       )}
+                      {isStaff && (
                       <div className="flex flex-wrap items-center gap-1.5">
                         <input
                           type="text"
@@ -691,6 +695,7 @@ export default function ProgramWorkspace({
                           </button>
                         ))}
                       </div>
+                      )}
                     </div>
                   </div>
                 ))}

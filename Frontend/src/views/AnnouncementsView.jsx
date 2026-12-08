@@ -2,8 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { Megaphone, Plus, Calendar, User, Send, Edit2, Trash2, AlertTriangle } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
-export default function AnnouncementsView({ userRole }) {
+export default function AnnouncementsView({ currentUser, userRole }) {
   const isTeacher = userRole === 'teacher';
+  const isCeo = userRole === 'ceo';
   const [announcements, setAnnouncements] = useState([]);
   const [loading, setLoading] = useState(true);
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -19,7 +20,7 @@ export default function AnnouncementsView({ userRole }) {
   const [editId, setEditId] = useState(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState(null);
 
-  const isTeacherOrAdmin = ['teacher', 'admin'].includes(userRole);
+  const isTeacherOrAdmin = ['teacher', 'admin', 'ceo'].includes(userRole);
 
   useEffect(() => {
     fetchAnnouncements();
@@ -190,7 +191,7 @@ export default function AnnouncementsView({ userRole }) {
                         <span>•</span>
                         <span className="flex items-center"><Calendar size={10} className="mr-1" /> {ann.date}</span>
                       </div>
-                      {isTeacherOrAdmin && (
+                      {(['teacher', 'admin'].includes(userRole) || (isCeo && ann.author === currentUser?.name)) && (
                         <div className="flex items-center space-x-2">
                           <button onClick={() => handleEdit(ann)} className="p-1 text-slate-400 hover:text-blue-600 transition-colors" title="Edit Announcement"><Edit2 size={14}/></button>
                           <button onClick={() => setDeleteConfirmId(ann.id)} className="p-1 text-slate-400 hover:text-red-500 transition-colors" title="Delete Announcement"><Trash2 size={14}/></button>
@@ -280,6 +281,8 @@ export default function AnnouncementsView({ userRole }) {
                         <option value="scholar">Scholars Only</option>
                         <option value="mentor">Mentors Only</option>
                         <option value="teacher">Teachers Only</option>
+                        <option value="collaborator">Collaborators Only</option>
+                        <option value="admin">Admins Only</option>
                       </select>
                     )}
                   </div>

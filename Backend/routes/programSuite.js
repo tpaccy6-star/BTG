@@ -37,7 +37,7 @@ import { buildTablePdfBuffer } from '../utils/pdfExport.js';
 import { authenticateToken } from '../middleware/auth.js';
 
 const router = express.Router();
-const staffRoles = new Set(['mentor', 'teacher', 'admin']);
+const staffRoles = new Set(['mentor', 'teacher', 'admin', 'ceo']);
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 20 * 1024 * 1024, files: 1 }
@@ -77,6 +77,12 @@ function classifyAssistanceCategory(supportType = '') {
 
 router.use(authenticateToken);
 router.use((req, res, next) => {
+  if (req.user?.role === 'ceo' && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+    return res.status(403).json({
+      detail: 'CEO account has read-only executive oversight on program records.',
+      error: 'CEO account has read-only executive oversight on program records.'
+    });
+  }
   if (
     req.user?.role === 'mentor' &&
     (req.path.startsWith('/academic-results') ||
@@ -1796,7 +1802,7 @@ router.patch('/mentorship/:mentorshipId', asyncRoute(async (req, res) => {
 // Support and financial assistance (Read-only for scholars, full CRUD for Admin)
 router.get('/financial-assistance', asyncRoute(async (req, res) => {
   const isScholar = req.user.role === 'scholar' || req.user.role === 'beneficiary';
-  const isStaff = ['admin', 'staff', 'teacher', 'mentor'].includes(req.user.role);
+  const isStaff = ['admin', 'staff', 'teacher', 'mentor', 'ceo'].includes(req.user.role);
   if (!isScholar && !isStaff) return fail(res, 403, 'Access denied.');
 
   const where = isScholar ? { beneficiaryId: req.user.id } : {};
@@ -1810,7 +1816,7 @@ router.get('/financial-assistance', asyncRoute(async (req, res) => {
 
 router.get('/financial-assistance/summary', asyncRoute(async (req, res) => {
   const isScholar = req.user.role === 'scholar' || req.user.role === 'beneficiary';
-  const isStaff = ['admin', 'staff', 'teacher', 'mentor'].includes(req.user.role);
+  const isStaff = ['admin', 'staff', 'teacher', 'mentor', 'ceo'].includes(req.user.role);
   if (!isScholar && !isStaff) return fail(res, 403, 'Access denied.');
 
   const where = isScholar ? { beneficiaryId: req.user.id } : {};

@@ -27,8 +27,17 @@ import { clearLiveRoom, getLiveIO, getLiveRoomParticipants } from '../sockets/li
 
 const router = express.Router();
 router.use(authenticateToken);
+router.use((req, res, next) => {
+  if (req.user?.role === 'ceo' && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+    return res.status(403).json({
+      detail: 'CEO account has read-only executive oversight on mentorship sessions.',
+      error: 'CEO account has read-only executive oversight on mentorship sessions.'
+    });
+  }
+  return next();
+});
 
-const staffRoles = new Set(['teacher', 'admin', 'mentor']);
+const staffRoles = new Set(['teacher', 'admin', 'mentor', 'ceo']);
 const isStaff = (user) => staffRoles.has(user?.role);
 
 async function getMentorAssignedScholarIds(mentorId) {

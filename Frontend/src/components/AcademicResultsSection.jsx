@@ -300,6 +300,7 @@ export default function AcademicResultsSection({
   records = [],
   currentUser = null,
   isStaff = false,
+  readOnly = false,
   isLoading = false,
   isSaving = false,
   request,
@@ -609,10 +610,12 @@ export default function AcademicResultsSection({
         {isStaff ? (
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             <span className="rounded-full bg-blue-50 px-3 py-1 text-[11px] font-black text-blue-900 dark:bg-blue-950 dark:text-yellow-400">
-              Admin View-Only Academic Reports
+              {readOnly ? 'Executive View-Only Academic Reports' : 'Admin View-Only Academic Reports'}
             </span>
             <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-              View all scholars’ expanded module tables, filter and search results, mark transcripts as viewed, and download PDF reports.
+              {readOnly
+                ? 'View all scholars’ expanded module tables, filter and search results, and download PDF reports.'
+                : 'View all scholars’ expanded module tables, filter and search results, mark transcripts as viewed, and download PDF reports.'}
             </p>
           </div>
         ) : (
@@ -992,7 +995,7 @@ export default function AcademicResultsSection({
               yearSummary={yearSummaryByRecordId.get(rec.id) || null}
               isStaff={true}
               isSaving={isSaving}
-              onMarkViewed={handleMarkViewed}
+              onMarkViewed={readOnly ? null : handleMarkViewed}
               onViewSheet={(id) => setViewingRecordId(id)}
             />
           ))}
@@ -1072,7 +1075,7 @@ export default function AcademicResultsSection({
                   )}
 
                   <div className="flex flex-wrap items-center justify-end gap-2 pt-0.5">
-                    {rec.status !== 'Viewed' && (
+                    {!readOnly && rec.status !== 'Viewed' && (
                       <button
                         type="button"
                         disabled={isSaving}
@@ -1170,7 +1173,7 @@ export default function AcademicResultsSection({
                       <td className="px-3 py-3"><ReviewStatusBadge value={rec.status} /></td>
                       <td className="px-3 py-3">
                         <div className="flex items-center justify-end gap-1">
-                          {rec.status !== 'Viewed' && (
+                          {!readOnly && rec.status !== 'Viewed' && (
                             <button
                               type="button"
                               title="Mark as Viewed"

@@ -15,6 +15,7 @@ import {
   Megaphone,
   Layers,
   Building2,
+  Crown,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -47,6 +48,18 @@ function getRoleNavTree(userRole) {
       { id: 'dashboard', icon: Home, label: 'Dashboard', view: 'dashboard', hash: '#/dashboard' },
       { id: 'programs', icon: Database, label: 'Program Suite', view: 'programs', hash: '#/programs', children: programChildren },
       { id: 'chat', icon: MessageCircle, label: 'Messages', view: 'chat', hash: '#/chat' },
+    ];
+  }
+
+  if (userRole === 'ceo') {
+    return [
+      { id: 'dashboard', icon: Crown, label: 'Executive Overview', view: 'dashboard', hash: '#/dashboard' },
+      { id: 'cohorts', icon: Layers, label: 'Cohorts', view: 'cohorts', hash: '#/cohorts' },
+      { id: 'programs', icon: Database, label: 'Program Suite', view: 'programs', hash: '#/programs', children: programChildren },
+      { id: 'school-reports', icon: Building2, label: 'School Reports', view: 'school-reports', hash: '#/school-reports' },
+      { id: 'announcements', icon: Megaphone, label: 'Broadcasts', view: 'announcements', hash: '#/announcements' },
+      { id: 'chat', icon: MessageCircle, label: 'Leadership Chat', view: 'chat', hash: '#/chat' },
+      { id: 'settings', icon: Settings, label: 'Settings', view: 'settings', hash: '#/settings' },
     ];
   }
 

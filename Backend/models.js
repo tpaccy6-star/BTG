@@ -18,7 +18,7 @@ export const User = sequelize.define('User', {
     allowNull: false
   },
   role: {
-    type: DataTypes.ENUM('scholar', 'mentor', 'teacher', 'admin', 'collaborator'),
+    type: DataTypes.ENUM('scholar', 'mentor', 'teacher', 'admin', 'collaborator', 'ceo'),
     allowNull: false
   },
   name: {

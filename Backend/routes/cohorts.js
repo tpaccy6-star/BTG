@@ -137,10 +137,10 @@ async function fetchEnrichedCohortMembers(cohortId) {
   });
 }
 
-// 27. Get Members of a Specific Cohort (Admin & Teacher - view-only for Teacher)
+// 27. Get Members of a Specific Cohort (Admin, Teacher & CEO - view-only for Teacher & CEO)
 router.get('/admin/cohorts/:id/members', authenticateToken, async (req, res) => {
-  if (!['admin', 'teacher'].includes(req.user.role)) {
-    return res.status(403).json({ error: 'Access denied. Admin or Teacher privileges required.' });
+  if (!['admin', 'teacher', 'ceo'].includes(req.user.role)) {
+    return res.status(403).json({ error: 'Access denied. Admin, Teacher, or CEO privileges required.' });
   }
   const { id } = req.params;
   try {
@@ -154,7 +154,7 @@ router.get('/admin/cohorts/:id/members', authenticateToken, async (req, res) => 
 
 // 27b. Public-staff alias for viewing cohort members
 router.get('/cohorts/:id/members', authenticateToken, async (req, res) => {
-  if (!['admin', 'teacher'].includes(req.user.role)) {
+  if (!['admin', 'teacher', 'ceo'].includes(req.user.role)) {
     return res.status(403).json({ error: 'Access denied.' });
   }
   try {

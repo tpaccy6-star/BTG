@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { 
   Home, BookOpen, FileText, MessageCircle, Users, Layers, Megaphone,
-  CheckCircle2, User, PanelLeftClose, PanelLeftOpen, Bell, Sun, Moon, HeartHandshake, Building2, Settings
+  CheckCircle2, User, PanelLeftClose, PanelLeftOpen, Bell, Sun, Moon, HeartHandshake, Building2, Settings, Crown
 } from 'lucide-react';
 import { AnimatePresence } from 'framer-motion';
 
@@ -14,6 +14,7 @@ import LoginPage from './views/LoginPage';
 import ScholarDashboard from './views/ScholarDashboard';
 import TeacherDashboard from './views/TeacherDashboard';
 import AdminDashboard from './views/AdminDashboard';
+import CeoDashboard from './views/CeoDashboard';
 import LessonView from './views/LessonView';
 import DirectMessagesView from './views/DirectMessagesView';
 import ProfileView from './views/ProfileView';
@@ -181,12 +182,25 @@ export default function App() {
   }, [isLoggedIn, loadingSession]);
 
   useEffect(() => {
-    if (!isLoggedIn || userRole === 'mentor' || userRole === 'collaborator') return;
+    if (!isLoggedIn || userRole === 'mentor' || userRole === 'collaborator' || userRole === 'ceo') return;
     if (userRole !== 'admin' && userRole !== 'teacher') {
       if (currentView === 'cohorts') {
         setCurrentView('dashboard');
         window.location.hash = '#/dashboard';
       }
+    }
+  }, [isLoggedIn, userRole, currentView]);
+
+  useEffect(() => {
+    if (!isLoggedIn || userRole !== 'ceo') return;
+    const allowedCeoViews = [
+      'dashboard', 'cohorts', 'academic-results', 'friendly-weeks',
+      'mentorship', 'assistance', 'school-reports', 'announcements',
+      'chat', 'profile', 'settings'
+    ];
+    if (!allowedCeoViews.includes(currentView)) {
+      setCurrentView('dashboard');
+      window.location.hash = '#/dashboard';
     }
   }, [isLoggedIn, userRole, currentView]);
 
@@ -358,7 +372,15 @@ export default function App() {
   // Mobile Bottom Navigation Component
   const MobileNavbar = () => {
     let items = [];
-    if (userRole === 'collaborator') {
+    if (userRole === 'ceo') {
+      items = [
+        { id: 'dashboard', icon: Crown, label: 'Executive' },
+        { id: 'cohorts', icon: Layers, label: 'Cohorts' },
+        { id: 'school-reports', icon: Building2, label: 'Reports' },
+        { id: 'announcements', icon: Megaphone, label: 'Broadcasts' },
+        { id: 'chat', icon: MessageCircle, label: 'Chat' }
+      ];
+    } else if (userRole === 'collaborator') {
       items = [
         { id: 'school-reports', icon: Building2, label: 'Reports' },
         { id: 'chat', icon: MessageCircle, label: 'Staff Chat' },
@@ -496,6 +518,9 @@ export default function App() {
                 {currentView === 'dashboard' && userRole === 'teacher' && (
                   <TeacherDashboard currentUser={currentUser} setCurrentView={setCurrentView} key="teacher-dash" />
                 )}
+                {currentView === 'dashboard' && userRole === 'ceo' && (
+                  <CeoDashboard currentUser={currentUser} setCurrentView={setCurrentView} key="ceo-dash" />
+                )}
                 {currentView === 'dashboard' && (userRole === 'admin' || userRole === 'staff') && (
                   <AdminDashboard
                     currentUser={currentUser}
@@ -523,7 +548,7 @@ export default function App() {
                 )}
 
                 {/* Dynamic fully-implemented views */}
-                {currentView === 'cohorts' && (userRole === 'admin' || userRole === 'teacher') && (
+                {currentView === 'cohorts' && ['admin', 'teacher', 'ceo'].includes(userRole) && (
                   <CohortsView currentUser={currentUser} userRole={userRole} key="cohorts" />
                 )}
                 {currentView === 'curriculum' && (
@@ -549,7 +574,7 @@ export default function App() {
                   />
                 )}
 
-                {currentView === 'school-reports' && ['collaborator', 'admin', 'teacher', 'staff'].includes(userRole) && (
+                {currentView === 'school-reports' && ['collaborator', 'admin', 'teacher', 'staff', 'ceo'].includes(userRole) && (
                   <CollaboratorReportsView currentUser={currentUser} userRole={userRole} key="school-reports" />
                 )}
 

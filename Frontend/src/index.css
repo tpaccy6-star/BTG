@@ -543,3 +543,59 @@ svg {
   animation: floatUpQuick 2.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
   will-change: transform, opacity;
 }
+
+/* WhatsApp-inspired light & dark chat canvas wallpaper */
+.wa-chat-wallpaper {
+  background-color: #efeae2;
+  background-image: url("data:image/svg+xml,%3Csvg width='80' height='80' viewBox='0 0 80 80' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23cbbba8' stroke-width='1' stroke-opacity='0.28'%3E%3Ccircle cx='18' cy='18' r='6'/%3E%3Cpath d='M52 14h12a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4h-7l-4 3v-3h-1a4 4 0 0 1-4-4v-6a4 4 0 0 1 4-4z'/%3E%3Cpath d='M16 58l4-8 4 8-8-5h8z'/%3E%3Crect x='50' y='50' width='12' height='12' rx='3' transform='rotate(15 56 56)'/%3E%3Ccircle cx='40' cy='38' r='2.5'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+.dark .wa-chat-wallpaper {
+  background-color: #0b141a;
+  background-image: url("data:image/svg+xml,%3Csvg width='80' height='80' viewBox='0 0 80 80' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23ffffff' stroke-width='1' stroke-opacity='0.04'%3E%3Ccircle cx='18' cy='18' r='6'/%3E%3Cpath d='M52 14h12a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4h-7l-4 3v-3h-1a4 4 0 0 1-4-4v-6a4 4 0 0 1 4-4z'/%3E%3Cpath d='M16 58l4-8 4 8-8-5h8z'/%3E%3Crect x='50' y='50' width='12' height='12' rx='3' transform='rotate(15 56 56)'/%3E%3Ccircle cx='40' cy='38' r='2.5'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+/* High-visibility WhatsApp-style chat input pill (overrides global card border rule) */
+.rise-app .wa-composer-pill {
+  background-color: #ffffff;
+  border: 1.5px solid #b8c4cc !important;
+  border-radius: 26px !important;
+  box-shadow: 0 1px 3px rgba(11, 20, 26, 0.1) !important;
+}
+
+.rise-app .wa-composer-pill:focus-within {
+  border-color: #00a884 !important;
+  box-shadow: 0 0 0 3px rgba(0, 168, 132, 0.16), 0 1px 3px rgba(11, 20, 26, 0.08) !important;
+}
+
+.rise-app.dark .wa-composer-pill {
+  background-color: #2a3942;
+  border: 1.5px solid #3b4a54 !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25) !important;
+}
+
+.rise-app.dark .wa-composer-pill:focus-within {
+  border-color: #00a884 !important;
+  box-shadow: 0 0 0 3px rgba(0, 168, 132, 0.2) !important;
+}
+
+.rise-app .wa-composer-textarea {
+  color: #111b21 !important;
+  background-color: transparent !important;
+  border: none !important;
+  outline: none !important;
+  caret-color: #00a884;
+}
+
+.rise-app .wa-composer-textarea::placeholder {
+  color: #54656f !important;
+  opacity: 1 !important;
+}
+
+.rise-app.dark .wa-composer-textarea {
+  color: #e9edef !important;
+}
+
+.rise-app.dark .wa-composer-textarea::placeholder {
+  color: #8696a0 !important;
+}

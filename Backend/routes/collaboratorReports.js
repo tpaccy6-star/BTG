@@ -3,6 +3,7 @@ import multer from 'multer';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { Op } from 'sequelize';
 import { Notification, SchoolMeetingReport, User } from '../models.js';
 import { authenticateToken } from '../middleware/auth.js';
 
@@ -103,9 +104,9 @@ async function saveAttachment(file) {
   };
 }
 
-// 1. List School Meeting Reports (Collaborator sees own; Admin/Teacher sees all)
+// 1. List School Meeting Reports (Collaborator sees own; Admin/Teacher/CEO sees all)
 router.get('/', asyncRoute(async (req, res) => {
-  if (!['collaborator', 'admin', 'teacher'].includes(req.user.role)) {
+  if (!['collaborator', 'admin', 'teacher', 'ceo'].includes(req.user.role)) {
     return res.status(403).json({ error: 'Access denied.' });
   }
   const where = req.user.role === 'collaborator' ? { collaboratorId: req.user.id } : {};
@@ -164,11 +165,14 @@ router.post('/', upload.single('file'), asyncRoute(async (req, res) => {
     ...fileMeta
   });
 
-  // Notify administrators about the new school meeting report
-  const admins = await User.findAll({ where: { role: 'admin' }, attributes: ['id'] });
-  if (admins.length) {
+  // Notify administrators and CEO about the new school meeting report
+  const leadership = await User.findAll({
+    where: { role: { [Op.in]: ['admin', 'ceo'] } },
+    attributes: ['id']
+  });
+  if (leadership.length) {
     await Notification.bulkCreate(
-      admins.map((a) => ({
+      leadership.map((a) => ({
         userId: a.id,
         title: `School Meeting Report: ${schoolName}`,
         message: `${account?.name || req.user.name} submitted "${meetingTitle}" (${attendeesCount} attendees).`,
@@ -266,7 +270,7 @@ router.get('/:id/attachment', asyncRoute(async (req, res) => {
     return res.status(404).json({ error: 'Attachment not found.' });
   }
   const allowed =
-    ['admin', 'teacher'].includes(req.user.role) ||
+    ['admin', 'teacher', 'ceo'].includes(req.user.role) ||
     (req.user.role === 'collaborator' && report.collaboratorId === req.user.id);
   if (!allowed) {
     return res.status(403).json({ error: 'Access denied.' });

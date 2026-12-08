@@ -121,7 +121,7 @@ export default function AdminDashboard({
   const activities = dashboard?.activities || [];
 
   const roleCounts = useMemo(() => {
-    const counts = { scholar: 0, mentor: 0, teacher: 0, collaborator: 0, admin: 0 };
+    const counts = { scholar: 0, mentor: 0, teacher: 0, collaborator: 0, ceo: 0, admin: 0 };
     usersList.forEach((u) => {
       if (counts[u.role] !== undefined) counts[u.role] += 1;
     });
@@ -438,7 +438,8 @@ export default function AdminDashboard({
                 { label: 'Mentors', count: roleCounts.mentor, tone: 'text-emerald-700 dark:text-emerald-300 bg-emerald-50/70 dark:bg-emerald-950/40' },
                 { label: 'Teachers', count: roleCounts.teacher, tone: 'text-orange-700 dark:text-orange-300 bg-orange-50/70 dark:bg-orange-950/40' },
                 { label: 'Admins', count: roleCounts.admin, tone: 'text-purple-700 dark:text-purple-300 bg-purple-50/70 dark:bg-purple-950/40' },
-                { label: 'School Collaborators', count: roleCounts.collaborator, tone: 'text-teal-700 dark:text-teal-300 bg-teal-50/70 dark:bg-teal-950/40 col-span-2' }
+                { label: 'Collaborators', count: roleCounts.collaborator, tone: 'text-teal-700 dark:text-teal-300 bg-teal-50/70 dark:bg-teal-950/40' },
+                { label: 'CEO', count: roleCounts.ceo, tone: 'text-amber-800 dark:text-amber-300 bg-amber-50/70 dark:bg-amber-950/40' }
               ].map((role) => (
                 <div key={role.label} className={`rounded-xl px-3.5 py-2.5 flex items-center justify-between ${role.tone}`}>
                   <span className="font-bold">{role.label}</span>

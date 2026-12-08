@@ -1,20 +1,68 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Layers, MessageCircle, Search, Send } from 'lucide-react';
+import {
+  ArrowLeft,
+  CheckCheck,
+  Layers,
+  MessageCircle,
+  Search,
+  SendHorizontal,
+  Smile,
+  X
+} from 'lucide-react';
 import { io } from 'socket.io-client';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
+
+const QUICK_EMOJIS = [
+  '👋', '😊', '👍', '🙏', '🎉', '❤️',
+  '✨', '✅', '📚', '💡', '👏', '🔥',
+  '🤝', '📝', '🎓', '🌟', '💬', '🙌'
+];
+
+function formatDateSeparator(timestamp) {
+  if (!timestamp) return '';
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.valueOf())) return '';
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const msgStart = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const diffDays = Math.round((todayStart - msgStart) / (1000 * 60 * 60 * 24));
+  if (diffDays === 0) return 'Today';
+  if (diffDays === 1) return 'Yesterday';
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function formatSidebarTime(timestamp) {
+  if (!timestamp) return '';
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.valueOf())) return '';
+  const now = new Date();
+  const isToday =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  if (isToday) {
+    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
 
 export default function DirectMessagesView({ currentUser, userRole }) {
   const isTeacher = userRole === 'teacher';
   const isCollaborator = userRole === 'collaborator';
+  const isCeo = userRole === 'ceo';
   const [contacts, setContacts] = useState([]);
   const [cohortChannels, setCohortChannels] = useState([]);
   const [messages, setMessages] = useState([]);
   const [activeContactId, setActiveContactId] = useState(
-    userRole === 'mentor' || userRole === 'teacher' || userRole === 'collaborator' ? null : 'group-all'
+    userRole === 'mentor' || userRole === 'teacher' || userRole === 'collaborator' || userRole === 'ceo'
+      ? null
+      : 'group-all'
   );
   const [messageInput, setMessageInput] = useState('');
   const [contactSearch, setContactSearch] = useState('');
   const [threadSearch, setThreadSearch] = useState('');
+  const [showThreadSearch, setShowThreadSearch] = useState(false);
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [unreadCounts, setUnreadCounts] = useState({});
   const [onlineContactIds, setOnlineContactIds] = useState(() => new Set());
   const [typingUser, setTypingUser] = useState(null);
@@ -23,6 +71,8 @@ export default function DirectMessagesView({ currentUser, userRole }) {
   const [showContactsOnMobile, setShowContactsOnMobile] = useState(true);
   const socketRef = useRef(null);
   const messagesEndRef = useRef(null);
+  const textareaRef = useRef(null);
+  const emojiPickerRef = useRef(null);
   const activeContactIdRef = useRef(activeContactId);
   const typingTimeoutRef = useRef(null);
   const typingRecipientIdRef = useRef(null);
@@ -68,14 +118,14 @@ export default function DirectMessagesView({ currentUser, userRole }) {
         const isSavedChannelValid = Boolean(
           savedChannel && (
             safeContacts.some(c => c.id === savedChannel) ||
-            (userRole !== 'mentor' && userRole !== 'collaborator' && safeCohorts.some(c => c.channelId === savedChannel)) ||
-            (userRole !== 'mentor' && userRole !== 'teacher' && userRole !== 'collaborator' && savedChannel === 'group-all')
+            (userRole !== 'mentor' && userRole !== 'collaborator' && userRole !== 'ceo' && safeCohorts.some(c => c.channelId === savedChannel)) ||
+            (userRole !== 'mentor' && userRole !== 'teacher' && userRole !== 'collaborator' && userRole !== 'ceo' && savedChannel === 'group-all')
           )
         );
         setActiveContactId(current => (isSavedChannelValid ? savedChannel : null) || current || (
           userRole === 'teacher'
             ? (safeCohorts[0]?.channelId || safeContacts[0]?.id || null)
-            : (userRole === 'mentor' || userRole === 'collaborator')
+            : (userRole === 'mentor' || userRole === 'collaborator' || userRole === 'ceo')
               ? safeContacts[0]?.id || null
               : 'group-all'
         ));
@@ -135,10 +185,34 @@ export default function DirectMessagesView({ currentUser, userRole }) {
     };
   }, [currentUser.id, userRole]);
 
+  // Close emoji popover on outside click
+  useEffect(() => {
+    if (!showEmojiPicker) return undefined;
+    const handleOutside = (event) => {
+      if (emojiPickerRef.current && !emojiPickerRef.current.contains(event.target)) {
+        setShowEmojiPicker(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [showEmojiPicker]);
+
+  // Auto-resize composer textarea cleanly up to 5 lines (WhatsApp feel)
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+  }, [messageInput, activeContactId]);
+
   const activeCohortChannel = cohortChannels.find(cohort => cohort.channelId === activeContactId);
   const activeContact = contacts.find(contact => contact.id === activeContactId);
   const isCohortActive = Boolean(activeCohortChannel);
-  const canCompose = Boolean(activeContact || activeCohortChannel || (activeContactId === 'group-all' && !isTeacher && userRole !== 'mentor' && !isCollaborator));
+  const canCompose = Boolean(
+    activeContact ||
+    activeCohortChannel ||
+    (activeContactId === 'group-all' && !isTeacher && userRole !== 'mentor' && !isCollaborator && !isCeo)
+  );
 
   const visibleCohortChannels = cohortChannels.filter(cohort =>
     cohort.name.toLowerCase().includes(contactSearch.trim().toLowerCase()) ||
@@ -148,8 +222,8 @@ export default function DirectMessagesView({ currentUser, userRole }) {
   const contactGroups = isTeacher
     ? [
         {
-          label: 'Administrator',
-          contacts: contacts.filter(contact => contact.role === 'admin')
+          label: 'Leadership & Admin',
+          contacts: contacts.filter(contact => ['ceo', 'admin'].includes(contact.role))
         },
         {
           label: 'Mentors',
@@ -164,36 +238,58 @@ export default function DirectMessagesView({ currentUser, userRole }) {
           contacts: contacts.filter(contact => ['scholar', 'beneficiary'].includes(contact.role))
         }
       ]
-    : userRole === 'mentor'
+    : isCeo
       ? [
           {
-            label: 'My Mentees',
-            contacts: contacts.filter(contact => ['scholar', 'beneficiary'].includes(contact.role))
+            label: 'Administrators',
+            contacts: contacts.filter(contact => contact.role === 'admin')
           },
           {
-            label: 'Staff',
-            contacts: contacts.filter(contact => ['admin', 'teacher'].includes(contact.role))
+            label: 'Teachers',
+            contacts: contacts.filter(contact => contact.role === 'teacher')
+          },
+          {
+            label: 'Mentors',
+            contacts: contacts.filter(contact => contact.role === 'mentor')
+          },
+          {
+            label: 'School Collaborators',
+            contacts: contacts.filter(contact => contact.role === 'collaborator')
           }
         ]
-      : isCollaborator
+      : userRole === 'mentor'
         ? [
             {
-              label: 'Program Staff',
-              contacts: contacts.filter(contact => ['admin', 'teacher'].includes(contact.role))
+              label: 'My Mentees',
+              contacts: contacts.filter(contact => ['scholar', 'beneficiary'].includes(contact.role))
+            },
+            {
+              label: 'Leadership & Staff',
+              contacts: contacts.filter(contact => ['ceo', 'admin', 'teacher'].includes(contact.role))
             }
           ]
-        : [
-            { label: 'People', contacts }
-          ];
+        : isCollaborator
+          ? [
+              {
+                label: 'Leadership & Staff',
+                contacts: contacts.filter(contact => ['ceo', 'admin', 'teacher'].includes(contact.role))
+              }
+            ]
+          : [
+              { label: 'People', contacts }
+            ];
+
   const conversationMessages = messages.filter(message => {
     if (activeContactId === 'group-all') return message.recipientId === 'group-all';
     if (String(activeContactId || '').startsWith('cohort-')) return message.recipientId === activeContactId;
     return (message.senderId === currentUser.id && message.recipientId === activeContactId) ||
       (message.senderId === activeContactId && message.recipientId === currentUser.id);
   });
+
   const visibleMessages = conversationMessages.filter(message =>
     message.content.toLowerCase().includes(threadSearch.trim().toLowerCase())
   );
+
   const conversationSummaries = useMemo(() => {
     const summaries = new Map();
     for (const message of messages) {
@@ -209,7 +305,7 @@ export default function DirectMessagesView({ currentUser, userRole }) {
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [visibleMessages.length, activeContactId]);
+  }, [visibleMessages.length, activeContactId, typingUser]);
 
   useEffect(() => {
     if (isTypingRef.current && typingRecipientIdRef.current) {
@@ -223,6 +319,8 @@ export default function DirectMessagesView({ currentUser, userRole }) {
     clearTimeout(typingTimeoutRef.current);
     setTypingUser(null);
     setThreadSearch('');
+    setShowThreadSearch(false);
+    setShowEmojiPicker(false);
     setUnreadCounts(previous => ({ ...previous, [activeContactId]: 0 }));
   }, [activeContactId]);
 
@@ -250,6 +348,13 @@ export default function DirectMessagesView({ currentUser, userRole }) {
       typingRecipientIdRef.current = null;
     }
   };
+
+  const insertEmoji = (emoji) => {
+    setMessageInput((prev) => `${prev}${emoji}`);
+    setShowEmojiPicker(false);
+    requestAnimationFrame(() => textareaRef.current?.focus());
+  };
+
   const visibleContactGroups = contactGroups
     .map(group => ({
       ...group,
@@ -266,6 +371,7 @@ export default function DirectMessagesView({ currentUser, userRole }) {
     if (!content || !activeContactId || !socketRef.current) return;
 
     setError('');
+    setShowEmojiPicker(false);
     clearTimeout(typingTimeoutRef.current);
     if (isTypingRef.current && activeContactId !== 'group-all') {
       socketRef.current.emit('typing', { recipientId: typingRecipientIdRef.current, isTyping: false });
@@ -281,201 +387,318 @@ export default function DirectMessagesView({ currentUser, userRole }) {
         return;
       }
       setMessageInput(current => current === content ? '' : current);
+      requestAnimationFrame(() => textareaRef.current?.focus());
     });
   };
 
+  const hasText = Boolean(messageInput.trim());
+
   return (
     <motion.div
-      initial={{ opacity: 0, y: 15 }}
+      initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.98 }}
-      className="flex h-[75vh] overflow-hidden rounded-[2.5rem] border border-slate-100 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900"
+      exit={{ opacity: 0, scale: 0.99 }}
+      className="flex h-[calc(100dvh-11.5rem)] sm:h-[calc(100dvh-10.5rem)] lg:h-[calc(100dvh-8.5rem)] min-h-[380px] overflow-hidden rounded-2xl border border-[#c8d0d6] bg-white shadow-[0_8px_30px_rgba(11,20,26,0.08)] dark:border-slate-800 dark:bg-[#111b21]"
     >
-      <aside className={`w-full shrink-0 border-r border-slate-100 dark:border-slate-800 md:flex md:w-80 md:flex-col ${
-        showContactsOnMobile ? 'flex flex-col' : 'hidden'
-      }`}>
-        <div className="border-b border-slate-100 p-6 dark:border-slate-800">
-          <h1 className="text-xl font-black tracking-tight text-blue-955 dark:text-white">Messages</h1>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+      {/* Left Contacts Pane (WhatsApp Light Mode) */}
+      <aside
+        className={`w-full shrink-0 border-r border-[#e9edef] bg-white dark:border-slate-800 dark:bg-[#111b21] md:flex md:w-[340px] md:flex-col ${
+          showContactsOnMobile ? 'flex flex-col' : 'hidden'
+        }`}
+      >
+        {/* Sidebar Header */}
+        <div className="shrink-0 border-b border-[#e9edef] bg-[#f0f2f5] px-5 py-4 dark:border-slate-800 dark:bg-[#202c33]">
+          <div className="flex items-center justify-between gap-2">
+            <h1 className="text-lg font-extrabold tracking-tight text-[#111b21] dark:text-[#e9edef]">
+              Chats
+            </h1>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#008069] shadow-xs dark:bg-[#111b21] dark:text-[#00a884]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#25d366]" />
+              {contacts.length + cohortChannels.length} available
+            </span>
+          </div>
+          <p className="mt-1 text-[11px] leading-snug text-[#667781] dark:text-slate-400">
             {isTeacher
-              ? 'Message cohorts, individual scholars, mentors, collaborators, or administrators.'
-              : userRole === 'mentor'
-                ? 'Communicate with your assigned mentee(s) and staff only.'
-                : isCollaborator
-                  ? 'Communicate with program staff about your school volunteering program.'
-                  : 'Message anyone in your community or join the group conversation.'}
+              ? 'Cohorts, scholars, mentors, collaborators & leadership.'
+              : isCeo
+                ? 'Executive chat with leadership & staff only.'
+                : userRole === 'mentor'
+                  ? 'Assigned mentee(s) and program staff only.'
+                  : isCollaborator
+                    ? 'Leadership & program staff for your volunteering school.'
+                    : 'Direct messages and community conversations.'}
           </p>
         </div>
-        <div className="flex-1 space-y-4 overflow-y-auto p-4">
-          {error && <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">{error}</p>}
-          {userRole !== 'mentor' && !isTeacher && !isCollaborator && (
-            <button
-              type="button"
-              onClick={() => {
-                setActiveContactId('group-all');
-                setUnreadCounts(previous => ({ ...previous, 'group-all': 0 }));
-                setShowContactsOnMobile(false);
-                setError('');
-              }}
-              className={`flex w-full items-center gap-3 rounded-2xl border p-3 text-left transition-colors ${
-                activeContactId === 'group-all'
-                  ? 'border-blue-100 bg-blue-50/60 dark:border-blue-900/50 dark:bg-blue-950/30'
-                  : 'border-transparent hover:bg-slate-50 dark:hover:bg-slate-850'
-              }`}
-            >
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-yellow-400 font-black text-blue-900">RH</span>
-              <span>
-                <span className="block text-sm font-bold text-blue-955 dark:text-white">Community group</span>
-                <span className="mt-0.5 block truncate text-xs text-slate-400 dark:text-slate-500">
-                  {conversationSummaries.get('group-all')?.content || 'Shared conversation'}
-                </span>
-              </span>
-              {unreadCounts['group-all'] > 0 && (
-                <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-blue-900 px-1 text-[10px] font-bold text-white">
-                  {unreadCounts['group-all']}
-                </span>
-              )}
-            </button>
-          )}
-          {(contacts.length > 0 || cohortChannels.length > 0) && (
-            <label className="flex items-center gap-2 rounded-xl border border-slate-100 px-3 dark:border-slate-800">
-              <Search size={15} className="shrink-0 text-slate-400" />
+
+        {/* WhatsApp-style Pill Search Bar */}
+        {(contacts.length > 0 || cohortChannels.length > 0) && (
+          <div className="shrink-0 border-b border-[#e9edef] bg-white px-3 py-2.5 dark:border-slate-800 dark:bg-[#111b21]">
+            <label className="flex items-center gap-2.5 rounded-xl border border-[#d1d7db] bg-[#f0f2f5] px-3.5 py-2 transition focus-within:border-[#00a884] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#00a884]/20 dark:border-slate-700 dark:bg-[#202c33] dark:focus-within:bg-[#2a3942]">
+              <Search size={15} className="shrink-0 text-[#54656f] dark:text-slate-400" />
               <input
                 value={contactSearch}
                 onChange={event => setContactSearch(event.target.value)}
                 placeholder={
                   isTeacher
-                    ? 'Search cohorts, scholars, mentors, collaborators, or admin'
-                    : userRole === 'mentor'
-                      ? 'Search my mentees or staff'
-                      : isCollaborator
-                        ? 'Search program staff'
-                        : 'Search people'
+                    ? 'Search or start a chat'
+                    : isCeo
+                      ? 'Search leadership or staff'
+                      : userRole === 'mentor'
+                        ? 'Search mentees or staff'
+                        : isCollaborator
+                          ? 'Search program staff'
+                          : 'Search or start new chat'
                 }
-                className="min-w-0 flex-1 bg-transparent py-2.5 text-xs outline-none dark:text-white"
+                className="min-w-0 flex-1 bg-transparent text-[13px] text-[#111b21] placeholder:text-[#667781] outline-none dark:text-[#e9edef] dark:placeholder:text-slate-400"
               />
+              {contactSearch && (
+                <button
+                  type="button"
+                  onClick={() => setContactSearch('')}
+                  aria-label="Clear search"
+                  className="text-[#667781] hover:text-[#111b21] dark:hover:text-white"
+                >
+                  <X size={14} />
+                </button>
+              )}
             </label>
+          </div>
+        )}
+
+        {/* Scrollable Chat List */}
+        <div className="flex-1 overflow-y-auto divide-y divide-[#f0f2f5] dark:divide-slate-800/70">
+          {error && (
+            <div className="p-3">
+              <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 dark:bg-red-950/40 dark:text-red-300">
+                {error}
+              </p>
+            </div>
           )}
+
+          {/* Community Group (when allowed) */}
+          {userRole !== 'mentor' && !isTeacher && !isCollaborator && !isCeo && (() => {
+            const summary = conversationSummaries.get('group-all');
+            const unread = unreadCounts['group-all'] || 0;
+            const active = activeContactId === 'group-all';
+            return (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveContactId('group-all');
+                  setUnreadCounts(previous => ({ ...previous, 'group-all': 0 }));
+                  setShowContactsOnMobile(false);
+                  setError('');
+                }}
+                className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors ${
+                  active
+                    ? 'bg-[#f0f2f5] dark:bg-[#2a3942]'
+                    : 'bg-white hover:bg-[#f5f6f6] dark:bg-[#111b21] dark:hover:bg-[#202c33]'
+                }`}
+              >
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#00a884] text-sm font-black text-white shadow-xs">
+                  RH
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="truncate text-[14px] font-semibold text-[#111b21] dark:text-[#e9edef]">
+                      Community Group
+                    </span>
+                    {summary?.timestamp && (
+                      <span className={`shrink-0 text-[11px] ${unread > 0 ? 'font-bold text-[#00a884]' : 'text-[#667781] dark:text-slate-400'}`}>
+                        {formatSidebarTime(summary.timestamp)}
+                      </span>
+                    )}
+                  </span>
+                  <span className="mt-0.5 flex items-center justify-between gap-2">
+                    <span className="truncate text-[12.5px] text-[#667781] dark:text-slate-400">
+                      {summary?.content || 'Shared community conversation'}
+                    </span>
+                    {unread > 0 && (
+                      <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[#25d366] px-1.5 text-[10px] font-bold text-white">
+                        {unread}
+                      </span>
+                    )}
+                  </span>
+                </span>
+              </button>
+            );
+          })()}
+
+          {/* Cohort Channels */}
           {visibleCohortChannels.length > 0 && (isTeacher || ['scholar', 'beneficiary'].includes(userRole)) && (
-            <section>
-              <h2 className="px-3 pb-2 pt-1 text-[10px] font-black uppercase tracking-widest text-slate-400 dark:text-slate-500">
+            <div>
+              <h2 className="bg-[#f7f8fa] px-4 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[#008069] dark:bg-[#182229] dark:text-[#00a884]">
                 {isTeacher ? 'Cohorts' : 'My Cohort Group'}
               </h2>
-              <div className="space-y-1">
-                {visibleCohortChannels.map(cohort => (
-                  <button
-                    key={cohort.channelId}
-                    type="button"
-                    onClick={() => {
-                      setActiveContactId(cohort.channelId);
-                      setUnreadCounts(previous => ({ ...previous, [cohort.channelId]: 0 }));
-                      setShowContactsOnMobile(false);
-                      setError('');
-                    }}
-                    className={`flex w-full items-center gap-3 rounded-2xl border p-3 text-left transition-colors ${
-                      activeContactId === cohort.channelId
-                        ? 'border-blue-100 bg-blue-50/60 dark:border-blue-900/50 dark:bg-blue-950/30'
-                        : 'border-transparent hover:bg-slate-50 dark:hover:bg-slate-850'
-                    }`}
-                  >
-                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-yellow-400 font-black text-blue-950 text-xs">
-                      C{cohort.id}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-bold text-blue-955 dark:text-white">{cohort.name}</span>
-                      <span className="mt-0.5 block truncate text-xs text-slate-400 dark:text-slate-500">
-                        {conversationSummaries.get(cohort.channelId)?.content || `${cohort.memberCount} scholars · Cohort group`}
+              <div className="divide-y divide-[#f0f2f5] dark:divide-slate-800/60">
+                {visibleCohortChannels.map(cohort => {
+                  const summary = conversationSummaries.get(cohort.channelId);
+                  const unread = unreadCounts[cohort.channelId] || 0;
+                  const active = activeContactId === cohort.channelId;
+                  return (
+                    <button
+                      key={cohort.channelId}
+                      type="button"
+                      onClick={() => {
+                        setActiveContactId(cohort.channelId);
+                        setUnreadCounts(previous => ({ ...previous, [cohort.channelId]: 0 }));
+                        setShowContactsOnMobile(false);
+                        setError('');
+                      }}
+                      className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors ${
+                        active
+                          ? 'bg-[#f0f2f5] dark:bg-[#2a3942]'
+                          : 'bg-white hover:bg-[#f5f6f6] dark:bg-[#111b21] dark:hover:bg-[#202c33]'
+                      }`}
+                    >
+                      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-400 text-xs font-black text-slate-900">
+                        C{cohort.id}
                       </span>
-                    </span>
-                    {unreadCounts[cohort.channelId] > 0 && (
-                      <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-blue-900 px-1 text-[10px] font-bold text-white">
-                        {unreadCounts[cohort.channelId]}
-                      </span>
-                    )}
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
-          {visibleContactGroups.map(group => (
-            <section key={group.label}>
-              <h2 className="px-3 pb-2 pt-1 text-[10px] font-black uppercase tracking-widest text-slate-400 dark:text-slate-500">
-                {group.label}
-              </h2>
-              <div className="space-y-1">
-                {group.contacts.map(contact => (
-                  <button
-                    key={contact.id}
-                    type="button"
-                    onClick={() => {
-                      setActiveContactId(contact.id);
-                      setUnreadCounts(previous => ({ ...previous, [contact.id]: 0 }));
-                      setShowContactsOnMobile(false);
-                      setError('');
-                    }}
-                    className={`flex w-full items-center gap-3 rounded-2xl border p-3 text-left transition-colors ${
-                      activeContactId === contact.id
-                        ? 'border-blue-100 bg-blue-50/60 dark:border-blue-900/50 dark:bg-blue-950/30'
-                        : 'border-transparent hover:bg-slate-50 dark:hover:bg-slate-850'
-                    }`}
-                  >
-                    <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-blue-900 font-bold text-yellow-400">
-                      {contact.avatarUrl
-                        ? <img src={contact.avatarUrl} alt="" className="h-full w-full object-cover" />
-                        : contact.initials || contact.name?.slice(0, 2).toUpperCase()}
-                    </span>
-                    <span className="relative -ml-5 mt-7 h-2.5 w-2.5 shrink-0 rounded-full border-2 border-white dark:border-slate-900">
-                        <span className={`absolute inset-0 rounded-full ${onlineContactIds.has(contact.id) ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'}`} />
-                    </span>
-                    <span className="min-w-0">
-                        <span className="block truncate text-sm font-bold text-blue-955 dark:text-white">{contact.name}</span>
-                        <span className="mt-0.5 block truncate text-xs capitalize text-slate-400 dark:text-slate-500">
-                          {conversationSummaries.get(contact.id)?.content || (
-                            ['scholar', 'beneficiary'].includes(contact.role)
-                              ? contact.university || 'Assigned scholar'
-                              : contact.role
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center justify-between gap-2">
+                          <span className="truncate text-[14px] font-semibold text-[#111b21] dark:text-[#e9edef]">
+                            {cohort.name}
+                          </span>
+                          {summary?.timestamp && (
+                            <span className={`shrink-0 text-[11px] ${unread > 0 ? 'font-bold text-[#00a884]' : 'text-[#667781] dark:text-slate-400'}`}>
+                              {formatSidebarTime(summary.timestamp)}
+                            </span>
                           )}
                         </span>
-                    </span>
-                    {unreadCounts[contact.id] > 0 && (
-                        <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-blue-900 px-1 text-[10px] font-bold text-white">
-                          {unreadCounts[contact.id]}
+                        <span className="mt-0.5 flex items-center justify-between gap-2">
+                          <span className="truncate text-[12.5px] text-[#667781] dark:text-slate-400">
+                            {summary?.content || `${cohort.memberCount} scholars · Cohort group`}
+                          </span>
+                          {unread > 0 && (
+                            <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[#25d366] px-1.5 text-[10px] font-bold text-white">
+                              {unread}
+                            </span>
+                          )}
                         </span>
-                    )}
-                  </button>
-                ))}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
-            </section>
+            </div>
+          )}
+
+          {/* Direct Contact Groups */}
+          {visibleContactGroups.map(group => (
+            <div key={group.label}>
+              <h2 className="bg-[#f7f8fa] px-4 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[#008069] dark:bg-[#182229] dark:text-[#00a884]">
+                {group.label}
+              </h2>
+              <div className="divide-y divide-[#f0f2f5] dark:divide-slate-800/60">
+                {group.contacts.map(contact => {
+                  const summary = conversationSummaries.get(contact.id);
+                  const unread = unreadCounts[contact.id] || 0;
+                  const active = activeContactId === contact.id;
+                  const isOnline = onlineContactIds.has(contact.id);
+                  return (
+                    <button
+                      key={contact.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveContactId(contact.id);
+                        setUnreadCounts(previous => ({ ...previous, [contact.id]: 0 }));
+                        setShowContactsOnMobile(false);
+                        setError('');
+                      }}
+                      className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors ${
+                        active
+                          ? 'bg-[#f0f2f5] dark:bg-[#2a3942]'
+                          : 'bg-white hover:bg-[#f5f6f6] dark:bg-[#111b21] dark:hover:bg-[#202c33]'
+                      }`}
+                    >
+                      <span className="relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#1a365f] text-xs font-bold text-yellow-400">
+                        {contact.avatarUrl
+                          ? <img src={contact.avatarUrl} alt="" className="h-full w-full object-cover" />
+                          : contact.initials || contact.name?.slice(0, 2).toUpperCase()}
+                        <span
+                          className={`absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white dark:border-[#111b21] ${
+                            isOnline ? 'bg-[#25d366]' : 'bg-[#cbd5e1] dark:bg-slate-600'
+                          }`}
+                        />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center justify-between gap-2">
+                          <span className="truncate text-[14px] font-semibold text-[#111b21] dark:text-[#e9edef]">
+                            {contact.name}
+                          </span>
+                          {summary?.timestamp && (
+                            <span className={`shrink-0 text-[11px] ${unread > 0 ? 'font-bold text-[#00a884]' : 'text-[#667781] dark:text-slate-400'}`}>
+                              {formatSidebarTime(summary.timestamp)}
+                            </span>
+                          )}
+                        </span>
+                        <span className="mt-0.5 flex items-center justify-between gap-2">
+                          <span className="truncate text-[12.5px] text-[#667781] dark:text-slate-400">
+                            {summary?.content ? (
+                              <>
+                                {summary.senderId === currentUser.id && (
+                                  <CheckCheck size={13} className="mr-1 inline text-[#53bdeb]" />
+                                )}
+                                {summary.content}
+                              </>
+                            ) : (
+                              <span className="capitalize">
+                                {['scholar', 'beneficiary'].includes(contact.role)
+                                  ? contact.university || 'Assigned scholar'
+                                  : contact.role}
+                              </span>
+                            )}
+                          </span>
+                          {unread > 0 && (
+                            <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[#25d366] px-1.5 text-[10px] font-bold text-white">
+                              {unread}
+                            </span>
+                          )}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           ))}
-          {loading && <p className="px-3 py-5 text-sm text-slate-400">Loading contacts...</p>}
+
+          {loading && <p className="px-4 py-6 text-xs font-medium text-[#667781]">Loading conversations…</p>}
           {contacts.length === 0 && !error && !loading && (
-            <p className="px-3 py-5 text-sm text-slate-400">
+            <p className="px-4 py-6 text-xs font-medium text-[#667781]">
               {userRole === 'mentor'
                 ? 'No assigned mentees or staff are available to message.'
-                : isCollaborator
-                  ? 'No program staff are available to message.'
-                  : 'No contacts are available.'}
+                : isCeo
+                  ? 'No leadership or staff members are available to message.'
+                  : isCollaborator
+                    ? 'No leadership or program staff are available to message.'
+                    : 'No contacts are available.'}
             </p>
           )}
           {contacts.length > 0 && visibleContactGroups.length === 0 && contactSearch && (
-            <p className="px-3 py-5 text-sm text-slate-400">No contacts match your search.</p>
+            <p className="px-4 py-6 text-xs font-medium text-[#667781]">No contacts match your search.</p>
           )}
         </div>
       </aside>
 
-      <section className={`flex min-w-0 flex-1 flex-col bg-slate-50/30 dark:bg-slate-950/20 ${
-        showContactsOnMobile ? 'hidden md:flex' : 'flex'
-      }`}>
-        <header className="flex shrink-0 items-center gap-3 border-b border-slate-100 bg-white px-4 py-4 dark:border-slate-800 dark:bg-slate-900 sm:px-8">
+      {/* Right Active Conversation Pane (WhatsApp Inspired) */}
+      <section
+        className={`flex min-w-0 flex-1 flex-col wa-chat-wallpaper ${
+          showContactsOnMobile ? 'hidden md:flex' : 'flex'
+        }`}
+      >
+        {/* Conversation Header */}
+        <header className="flex shrink-0 items-center gap-3 border-b border-[#d1d7db] bg-[#f0f2f5] px-4 py-3 dark:border-slate-800 dark:bg-[#202c33] sm:px-5">
           <button
             type="button"
             onClick={() => setShowContactsOnMobile(true)}
-            className="p-2 text-slate-500 md:hidden"
+            className="rounded-full p-1.5 text-[#54656f] hover:bg-black/5 dark:text-slate-300 md:hidden"
             aria-label="Back to contacts"
           >
             <ArrowLeft size={20} />
           </button>
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-blue-900 font-bold text-yellow-400">
+
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#1a365f] text-xs font-bold text-yellow-400 shadow-xs">
             {activeContactId === 'group-all'
               ? 'RH'
               : isCohortActive
@@ -484,104 +707,252 @@ export default function DirectMessagesView({ currentUser, userRole }) {
                   ? <img src={activeContact.avatarUrl} alt="" className="h-full w-full object-cover" />
                   : activeContact?.initials || activeContact?.name?.slice(0, 2).toUpperCase() || <MessageCircle size={18} />}
           </div>
-          <div className="min-w-0">
-            <h2 className="truncate font-black text-blue-955 dark:text-white">
+
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate text-[15px] font-bold leading-tight text-[#111b21] dark:text-[#e9edef]">
               {activeContactId === 'group-all'
-                ? 'Community group'
+                ? 'Community Group'
                 : isCohortActive
                   ? activeCohortChannel.name
                   : activeContact?.name || 'Select a conversation'}
             </h2>
-            {activeContactId === 'group-all' ? (
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Group conversation</p>
+            {typingUser && activeContactId !== 'group-all' ? (
+              <p className="text-[11.5px] font-semibold text-[#00a884]">typing…</p>
+            ) : activeContactId === 'group-all' ? (
+              <p className="text-[11.5px] text-[#667781] dark:text-slate-400">Shared community chat</p>
             ) : isCohortActive ? (
-              <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              <p className="flex items-center gap-1.5 text-[11.5px] text-[#667781] dark:text-slate-400">
                 <Layers size={11} /> Cohort group · {activeCohortChannel.memberCount} scholars
               </p>
-            ) : activeContact && (
-              <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                <span className={`h-1.5 w-1.5 rounded-full ${onlineContactIds.has(activeContact.id) ? 'bg-emerald-500' : 'bg-slate-300'}`} />
-                {onlineContactIds.has(activeContact.id) ? 'Online' : 'Offline'}
-                <span className="normal-case tracking-normal">
+            ) : activeContact ? (
+              <p className="flex items-center gap-1.5 text-[11.5px] text-[#667781] dark:text-slate-400">
+                <span className={`h-2 w-2 rounded-full ${onlineContactIds.has(activeContact.id) ? 'bg-[#25d366]' : 'bg-[#cbd5e1] dark:bg-slate-600'}`} />
+                <span className={onlineContactIds.has(activeContact.id) ? 'font-medium text-[#008069] dark:text-[#00a884]' : ''}>
+                  {onlineContactIds.has(activeContact.id) ? 'online' : 'offline'}
+                </span>
+                <span className="capitalize">
                   · {['scholar', 'beneficiary'].includes(activeContact.role) ? 'Scholar' : activeContact.role}
                 </span>
               </p>
+            ) : null}
+          </div>
+
+          {/* Search inside conversation */}
+          <div className="flex items-center gap-1.5">
+            {showThreadSearch ? (
+              <label className="flex items-center gap-2 rounded-full bg-white px-3 py-1.5 shadow-xs ring-1 ring-[#d1d7db] dark:bg-[#2a3942] dark:ring-slate-700">
+                <Search size={14} className="shrink-0 text-[#54656f] dark:text-slate-400" />
+                <input
+                  autoFocus
+                  value={threadSearch}
+                  onChange={event => setThreadSearch(event.target.value)}
+                  placeholder="Search messages"
+                  aria-label="Search conversation"
+                  className="w-32 sm:w-44 bg-transparent text-xs text-[#111b21] placeholder:text-[#667781] outline-none dark:text-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setThreadSearch('');
+                    setShowThreadSearch(false);
+                  }}
+                  aria-label="Close search"
+                  className="text-[#667781] hover:text-[#111b21] dark:hover:text-white"
+                >
+                  <X size={14} />
+                </button>
+              </label>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowThreadSearch(true)}
+                aria-label="Search in conversation"
+                title="Search messages"
+                className="rounded-full p-2 text-[#54656f] transition hover:bg-black/5 hover:text-[#111b21] dark:text-slate-300 dark:hover:bg-white/10"
+              >
+                <Search size={18} />
+              </button>
             )}
           </div>
-          <label className="ml-auto hidden max-w-48 flex-1 items-center gap-2 rounded-xl border border-slate-100 px-3 sm:flex dark:border-slate-800">
-            <Search size={14} className="shrink-0 text-slate-400" />
-            <input
-              value={threadSearch}
-              onChange={event => setThreadSearch(event.target.value)}
-              placeholder="Search conversation"
-              aria-label="Search conversation"
-              className="min-w-0 flex-1 bg-transparent py-2 text-xs outline-none dark:text-white"
-            />
-          </label>
         </header>
 
-        <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
-          {error && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-xs font-semibold text-red-700">{error}</p>}
-          {typingUser && activeContactId !== 'group-all' && (
-            <p className="text-xs font-medium italic text-slate-400">{typingUser.userName} is typing...</p>
+        {/* Scrollable Message Feed */}
+        <div className="flex-1 space-y-1.5 overflow-y-auto px-3 py-4 sm:px-8 sm:py-5">
+          {error && (
+            <p role="alert" className="mx-auto max-w-md rounded-xl bg-red-50 px-4 py-2.5 text-center text-xs font-semibold text-red-700 shadow-xs">
+              {error}
+            </p>
           )}
+
           {!canCompose ? (
-            <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-slate-400">
-              <MessageCircle size={36} />
-              <p className="text-sm font-semibold">
-                {isTeacher ? 'Choose a cohort, scholar, or administrator to start messaging.' : 'Choose a contact to start a conversation.'}
-              </p>
+            <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
+              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-white/90 text-[#00a884] shadow-sm dark:bg-[#202c33]">
+                <MessageCircle size={30} />
+              </div>
+              <div className="max-w-xs rounded-2xl bg-white/90 px-5 py-3 shadow-xs dark:bg-[#202c33]/90">
+                <p className="text-sm font-bold text-[#111b21] dark:text-[#e9edef]">Rise Her Messaging</p>
+                <p className="mt-1 text-xs text-[#667781] dark:text-slate-400">
+                  {isTeacher
+                    ? 'Choose a cohort, scholar, mentor, collaborator, or leadership member to start messaging.'
+                    : 'Choose a contact from the left to start a conversation.'}
+                </p>
+              </div>
             </div>
           ) : visibleMessages.length === 0 ? (
-            <div className="flex h-full flex-col items-center justify-center gap-2 text-slate-400">
-              <MessageCircle size={36} />
-              <p className="text-xs font-semibold">
-                {threadSearch ? 'No messages match your search.' : 'No messages in this conversation yet.'}
-              </p>
+            <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
+              <span className="rounded-xl bg-white/95 px-4 py-2 text-xs font-semibold text-[#54656f] shadow-xs dark:bg-[#182229] dark:text-slate-300">
+                {threadSearch ? 'No messages match your search.' : 'Say hello — start the conversation below.'}
+              </span>
             </div>
-          ) : visibleMessages.map(message => {
-            const isSelf = message.senderId === currentUser.id;
-            return (
-              <div key={message.id} className={`flex ${isSelf ? 'justify-end' : 'justify-start'}`}>
-                <div className={`max-w-[80%] rounded-2xl p-4 text-xs leading-relaxed shadow-sm ${
-                  isSelf
-                    ? 'rounded-tr-none bg-blue-900 text-white'
-                    : 'rounded-tl-none border border-slate-100 bg-white text-blue-950 dark:border-slate-800 dark:bg-slate-900 dark:text-white'
-                }`}>
-                  {!isSelf && <p className="mb-1 text-[9px] font-black uppercase tracking-wide text-slate-400">{message.senderName}</p>}
-                  <p className="whitespace-pre-wrap">{message.content}</p>
-                  <time className="mt-1.5 block text-right text-[8px] font-bold text-slate-400">
-                    {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                  </time>
-                </div>
+          ) : (
+            visibleMessages.map((message, index) => {
+              const isSelf = message.senderId === currentUser.id;
+              const prev = index > 0 ? visibleMessages[index - 1] : null;
+              const dateLabel = formatDateSeparator(message.timestamp);
+              const prevDateLabel = prev ? formatDateSeparator(prev.timestamp) : '';
+              const showDateDivider = dateLabel && dateLabel !== prevDateLabel;
+              const isFirstInRun = !prev || prev.senderId !== message.senderId || showDateDivider;
+              const isGroupThread = activeContactId === 'group-all' || isCohortActive;
+
+              return (
+                <React.Fragment key={message.id}>
+                  {showDateDivider && (
+                    <div className="flex justify-center py-2">
+                      <span className="rounded-lg bg-white/95 px-3 py-1 text-[11px] font-semibold text-[#54656f] shadow-[0_1px_0.5px_rgba(11,20,26,0.12)] dark:bg-[#182229] dark:text-slate-300">
+                        {dateLabel}
+                      </span>
+                    </div>
+                  )}
+
+                  <div className={`flex ${isSelf ? 'justify-end' : 'justify-start'} ${isFirstInRun ? 'mt-2' : 'mt-0.5'}`}>
+                    <div
+                      className={`relative max-w-[82%] sm:max-w-[68%] px-3 py-2 text-[13.5px] leading-[1.45] shadow-[0_1px_0.5px_rgba(11,20,26,0.13)] ${
+                        isSelf
+                          ? `bg-[#d9fdd3] text-[#111b21] dark:bg-[#005c4b] dark:text-[#e9edef] ${
+                              isFirstInRun ? 'rounded-[12px] rounded-tr-[3px]' : 'rounded-[12px]'
+                            }`
+                          : `bg-white text-[#111b21] dark:bg-[#202c33] dark:text-[#e9edef] ${
+                              isFirstInRun ? 'rounded-[12px] rounded-tl-[3px]' : 'rounded-[12px]'
+                            }`
+                      }`}
+                    >
+                      {!isSelf && isFirstInRun && isGroupThread && (
+                        <p className="mb-0.5 text-[11px] font-bold text-[#008069] dark:text-[#00a884]">
+                          {message.senderName}
+                        </p>
+                      )}
+                      <div className="flex flex-wrap items-end gap-x-2">
+                        <p className="whitespace-pre-wrap break-words">{message.content}</p>
+                        <span className="ml-auto inline-flex shrink-0 items-center gap-1 pt-1 text-[10.5px] leading-none text-[#667781] dark:text-slate-300/75 select-none">
+                          <time>
+                            {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          </time>
+                          {isSelf && <CheckCheck size={14} className="text-[#53bdeb]" />}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </React.Fragment>
+              );
+            })
+          )}
+
+          {/* WhatsApp-style live typing indicator bubble */}
+          {typingUser && activeContactId !== 'group-all' && (
+            <div className="flex justify-start pt-1">
+              <div className="inline-flex items-center gap-1.5 rounded-[12px] rounded-tl-[3px] bg-white px-3.5 py-2.5 shadow-[0_1px_0.5px_rgba(11,20,26,0.13)] dark:bg-[#202c33]">
+                <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#667781] [animation-delay:-0.3s]" />
+                <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#667781] [animation-delay:-0.15s]" />
+                <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#667781]" />
               </div>
-            );
-          })}
+            </div>
+          )}
+
           <div ref={messagesEndRef} />
         </div>
 
-        <form onSubmit={sendMessage} className="flex shrink-0 items-center gap-3 border-t border-slate-100 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 sm:p-6">
-          <textarea
-            value={messageInput}
-            onChange={handleMessageInput}
-            onKeyDown={event => {
-              if (event.key === 'Enter' && !event.shiftKey) {
-                event.preventDefault();
-                sendMessage(event);
-              }
-            }}
-            placeholder={canCompose ? 'Write a message... (Enter to send, Shift+Enter for a new line)' : 'Select a conversation first'}
-            disabled={!canCompose}
-            rows={1}
-            className="min-h-[50px] max-h-[150px] flex-1 resize-y rounded-2xl border border-slate-100 bg-slate-50 px-4 py-3 text-xs font-medium text-blue-955 placeholder-slate-400 focus:border-blue-900 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-          />
+        {/* WhatsApp-Inspired Floating Pill Composer Bar */}
+        <form
+          onSubmit={sendMessage}
+          className="relative flex shrink-0 items-end gap-2.5 border-t border-[#cfd6db] bg-[#e9edef] px-3 py-2.5 dark:border-slate-800 dark:bg-[#202c33] sm:px-4 sm:py-3"
+        >
+          {/* Quick Emoji Popover */}
+          <AnimatePresence>
+            {showEmojiPicker && canCompose && (
+              <motion.div
+                ref={emojiPickerRef}
+                initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 8, scale: 0.96 }}
+                transition={{ duration: 0.14 }}
+                className="absolute bottom-[68px] left-3 z-30 w-64 rounded-2xl border border-[#d1d7db] bg-white p-2.5 shadow-xl dark:border-slate-700 dark:bg-[#233138]"
+              >
+                <p className="px-1.5 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#667781] dark:text-slate-400">
+                  Quick Emojis
+                </p>
+                <div className="grid grid-cols-6 gap-1">
+                  {QUICK_EMOJIS.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      onClick={() => insertEmoji(emoji)}
+                      className="flex h-9 w-9 items-center justify-center rounded-xl text-lg transition hover:bg-[#f0f2f5] active:scale-95 dark:hover:bg-[#2a3942]"
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* Elevated Pure-White Input Pill */}
+          <div className="wa-composer-pill flex min-w-0 flex-1 items-end gap-1.5 px-2.5 py-1.5 transition-all">
+            <button
+              type="button"
+              disabled={!canCompose}
+              onClick={() => setShowEmojiPicker((open) => !open)}
+              aria-label="Insert emoji"
+              title="Emoji"
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition ${
+                showEmojiPicker
+                  ? 'bg-[#e7f8f3] text-[#00a884] dark:bg-[#005c4b]/50'
+                  : 'text-[#54656f] hover:bg-[#f0f2f5] hover:text-[#111b21] dark:text-slate-300 dark:hover:bg-white/10'
+              } disabled:cursor-not-allowed disabled:opacity-40`}
+            >
+              <Smile size={20} />
+            </button>
+
+            <textarea
+              ref={textareaRef}
+              value={messageInput}
+              onChange={handleMessageInput}
+              onKeyDown={event => {
+                if (event.key === 'Enter' && !event.shiftKey) {
+                  event.preventDefault();
+                  sendMessage(event);
+                }
+              }}
+              placeholder={canCompose ? 'Type a message...' : 'Select a conversation to start messaging'}
+              disabled={!canCompose}
+              rows={1}
+              className="wa-composer-textarea max-h-[120px] min-h-[38px] w-full min-w-0 flex-1 resize-none py-2 pr-2 text-[14px] font-medium leading-5 disabled:cursor-not-allowed disabled:opacity-60"
+            />
+          </div>
+
+          {/* Signature Circular WhatsApp Send Button */}
           <button
             type="submit"
-            disabled={!canCompose || !messageInput.trim()}
+            disabled={!canCompose || !hasText}
             aria-label="Send message"
-            className="rounded-2xl bg-blue-900 p-4 text-white transition-colors hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
+            title="Send (Enter)"
+            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full shadow-sm transition-all active:scale-95 ${
+              canCompose && hasText
+                ? 'bg-[#00a884] text-white hover:bg-[#008f72] shadow-[0_2px_8px_rgba(0,168,132,0.35)]'
+                : 'bg-[#d1d7db] text-white cursor-not-allowed dark:bg-[#2a3942] dark:text-slate-500'
+            }`}
           >
-            <Send size={18} />
+            <SendHorizontal size={19} className={hasText ? 'translate-x-[1px]' : ''} />
           </button>
         </form>
       </section>

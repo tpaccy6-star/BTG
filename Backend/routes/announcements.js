@@ -10,7 +10,7 @@ const router = express.Router();
 router.get('/', authenticateToken, async (req, res) => {
   try {
     const whereClause = {};
-    if (req.user.role !== 'admin' && req.user.role !== 'teacher') {
+    if (!['admin', 'teacher', 'ceo'].includes(req.user.role)) {
       whereClause[Op.and] = [
         {
           [Op.or]: [
@@ -38,9 +38,9 @@ router.get('/', authenticateToken, async (req, res) => {
   }
 });
 
-// 13. Create Announcement Route (Teacher / Admin Only)
+// 13. Create Announcement Route (Teacher / Admin / CEO)
 router.post('/', authenticateToken, async (req, res) => {
-  if (!['teacher', 'admin'].includes(req.user.role)) {
+  if (!['teacher', 'admin', 'ceo'].includes(req.user.role)) {
     return res.status(403).json({ error: 'Access denied.' });
   }
 
@@ -110,15 +110,18 @@ router.post('/', authenticateToken, async (req, res) => {
   }
 });
 
-// 13a. Update/Delete Announcements (Teacher / Admin Only)
+// 13a. Update/Delete Announcements (Teacher / Admin / CEO for own broadcasts)
 router.put('/:id', authenticateToken, async (req, res) => {
-  if (!['teacher', 'admin'].includes(req.user.role)) {
+  if (!['teacher', 'admin', 'ceo'].includes(req.user.role)) {
     return res.status(403).json({ error: 'Access denied.' });
   }
   const { title, content, targetRole, targetCohortId } = req.body;
   try {
     const announcement = await Announcement.findByPk(req.params.id);
     if (!announcement) return res.status(404).json({ error: 'Announcement not found.' });
+    if (req.user.role === 'ceo' && announcement.author !== req.user.name) {
+      return res.status(403).json({ error: 'CEO can only edit executive announcements they authored.' });
+    }
     
     const effectiveTargetRole = req.user.role === 'teacher' ? 'scholar' : (targetRole || 'all');
 
@@ -136,12 +139,15 @@ router.put('/:id', authenticateToken, async (req, res) => {
 });
 
 router.delete('/:id', authenticateToken, async (req, res) => {
-  if (!['teacher', 'admin'].includes(req.user.role)) {
+  if (!['teacher', 'admin', 'ceo'].includes(req.user.role)) {
     return res.status(403).json({ error: 'Access denied.' });
   }
   try {
     const announcement = await Announcement.findByPk(req.params.id);
     if (!announcement) return res.status(404).json({ error: 'Announcement not found.' });
+    if (req.user.role === 'ceo' && announcement.author !== req.user.name) {
+      return res.status(403).json({ error: 'CEO can only delete executive announcements they authored.' });
+    }
     
     // Remove associated notifications so the unread badge updates
     await Notification.destroy({
