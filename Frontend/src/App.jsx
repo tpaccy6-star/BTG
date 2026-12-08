@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { 
   Home, BookOpen, FileText, MessageCircle, Users, Layers, Megaphone,
-  CheckCircle2, User, PanelLeftClose, PanelLeftOpen, Bell, Sun, Moon, HeartHandshake
+  CheckCircle2, User, PanelLeftClose, PanelLeftOpen, Bell, Sun, Moon, HeartHandshake, Building2, Settings
 } from 'lucide-react';
 import { AnimatePresence } from 'framer-motion';
 
@@ -27,6 +27,7 @@ import AnnouncementsView from './views/AnnouncementsView';
 import UsersDirectoryView from './views/UsersDirectoryView';
 import SettingsView from './views/SettingsView';
 import ProgramWorkspace from './views/ProgramWorkspace';
+import CollaboratorReportsView from './views/CollaboratorReportsView';
 
 const programWorkspaceViews = new Set([
   'academic-results',
@@ -119,7 +120,7 @@ export default function App() {
       'dashboard', 'lesson',
       'chat', 'profile', 'scholars', 'users',
       'curriculum', 'academic-results', 'friendly-weeks',
-      'mentorship', 'assistance', 'settings', 'cohorts', 'announcements'
+      'mentorship', 'assistance', 'settings', 'cohorts', 'announcements', 'school-reports'
     ];
     const validPillars = ['career', 'entrepreneur', 'english', 'life'];
     const validTaskTabs = ['due', 'completed'];
@@ -148,15 +149,22 @@ export default function App() {
           window.location.hash = '#/dashboard';
           return;
         }
-        if (view === 'catalog' || view === 'tasks' || view === 'grading') {
+        if (view === 'users') {
+          setCurrentView('settings');
+          setSettingsTab('users');
+          window.location.hash = '#/settings/users';
+          return;
+        }
+        if (view === 'catalog' || view === 'tasks' || view === 'grading' || view === 'curriculum') {
           setCurrentView('mentorship');
           window.location.hash = '#/mentorship';
           return;
         }
         if (validViews.includes(view)) {
           setCurrentView(view);
-          if (view === 'curriculum' && validPillars.includes(sub)) setCurriculumPillar(sub);
-          if (view === 'settings' && validSettingsTabs.includes(sub)) setSettingsTab(sub);
+          if (view === 'settings') {
+            setSettingsTab(sub === 'users' ? 'users' : 'general');
+          }
         }
       }
     };
@@ -173,7 +181,7 @@ export default function App() {
   }, [isLoggedIn, loadingSession]);
 
   useEffect(() => {
-    if (!isLoggedIn || userRole === 'mentor') return;
+    if (!isLoggedIn || userRole === 'mentor' || userRole === 'collaborator') return;
     if (userRole !== 'admin' && userRole !== 'teacher') {
       if (currentView === 'cohorts') {
         setCurrentView('dashboard');
@@ -183,11 +191,19 @@ export default function App() {
   }, [isLoggedIn, userRole, currentView]);
 
   useEffect(() => {
+    if (!isLoggedIn || userRole !== 'collaborator') return;
+    const allowedCollaboratorViews = ['school-reports', 'chat', 'profile', 'settings'];
+    if (!allowedCollaboratorViews.includes(currentView)) {
+      setCurrentView('school-reports');
+      window.location.hash = '#/school-reports';
+    }
+  }, [isLoggedIn, userRole, currentView]);
+
+  useEffect(() => {
     if (!isLoggedIn || userRole !== 'mentor') return;
     const allowedMentorViews = [
       'chat', 'profile', 'settings', 'announcements', 'scholars',
-      'academic-results', 'friendly-weeks', 'mentorship', 'lesson',
-      'live-room'
+      'mentorship', 'lesson', 'live-room'
     ];
     if (!allowedMentorViews.includes(currentView)) {
       setCurrentView('scholars');
@@ -200,7 +216,7 @@ export default function App() {
     const allowedTeacherViews = [
       'dashboard', 'cohorts', 'mentorship', 'assistance',
       'announcements', 'chat', 'profile', 'settings',
-      'live-room'
+      'live-room', 'school-reports'
     ];
     if (!allowedTeacherViews.includes(currentView)) {
       const fallback = ['reports', 'academic-results', 'friendly-weeks'].includes(currentView)
@@ -276,7 +292,11 @@ export default function App() {
       openLiveSession(pendingLiveId);
       return;
     }
-    const landingView = data.user.role === 'mentor' ? 'chat' : 'dashboard';
+    const landingView = data.user.role === 'collaborator'
+      ? 'school-reports'
+      : data.user.role === 'mentor'
+        ? 'chat'
+        : 'dashboard';
     setCurrentView(landingView);
     window.location.hash = `#/${landingView}`;
   };
@@ -338,11 +358,18 @@ export default function App() {
   // Mobile Bottom Navigation Component
   const MobileNavbar = () => {
     let items = [];
-    if (userRole === 'mentor') {
+    if (userRole === 'collaborator') {
+      items = [
+        { id: 'school-reports', icon: Building2, label: 'Reports' },
+        { id: 'chat', icon: MessageCircle, label: 'Staff Chat' },
+        { id: 'settings', icon: Settings, label: 'Settings' },
+        { id: 'profile', icon: User, label: 'Profile' }
+      ];
+    } else if (userRole === 'mentor') {
       items = [
         { id: 'scholars', icon: Users, label: 'Scholars' },
-        { id: 'academic-results', icon: BookOpen, label: 'Results' },
         { id: 'mentorship', icon: HeartHandshake, label: 'Mentorship' },
+        { id: 'announcements', icon: Megaphone, label: 'Notices' },
         { id: 'chat', icon: MessageCircle, label: 'Messages' },
         { id: 'profile', icon: User, label: 'Profile' }
       ];
@@ -470,7 +497,13 @@ export default function App() {
                   <TeacherDashboard currentUser={currentUser} setCurrentView={setCurrentView} key="teacher-dash" />
                 )}
                 {currentView === 'dashboard' && (userRole === 'admin' || userRole === 'staff') && (
-                  <AdminDashboard currentUser={currentUser} setCurrentView={setCurrentView} onSelectSettingsTab={setSettingsTab} key="admin-dash" />
+                  <AdminDashboard
+                    currentUser={currentUser}
+                    setCurrentView={setCurrentView}
+                    onSelectSettingsTab={setSettingsTab}
+                    onJoinLiveSession={openLiveSession}
+                    key="admin-dash"
+                  />
                 )}
                 {currentView === 'dashboard' && userRole === 'mentor' && (
                   <ScholarsView currentUser={currentUser} setCurrentView={setCurrentView} lessons={lessons} key="mentor-dash" />
@@ -514,6 +547,10 @@ export default function App() {
                     isDarkMode={isDarkMode}
                     key="settings"
                   />
+                )}
+
+                {currentView === 'school-reports' && ['collaborator', 'admin', 'teacher', 'staff'].includes(userRole) && (
+                  <CollaboratorReportsView currentUser={currentUser} userRole={userRole} key="school-reports" />
                 )}
 
                 {programWorkspaceViews.has(currentView) && (

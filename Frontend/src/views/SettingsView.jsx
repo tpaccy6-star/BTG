@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   Database, Shield, RefreshCcw, Check, AlertTriangle, Users, BookOpen, 
   Megaphone, Trash2, Edit2, Plus, X, Lock, CheckCircle2, FileText, Bell, 
-  Globe, Activity, User, Save, ListTodo, Upload, ChevronRight
+  Globe, Activity, User, Save, ListTodo, Upload, ChevronRight, Mail, Send
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import ConfirmModal from '../components/ConfirmModal';
@@ -79,6 +79,9 @@ export default function SettingsView({ currentUser, userRole, onLogout, onUpdate
   // Tab: General / System states
   const [backups, setBackups] = useState([]);
   const [backingUp, setBackingUp] = useState(false);
+  const [emailStatus, setEmailStatus] = useState(null);
+  const [testEmailTo, setTestEmailTo] = useState(currentUser?.email || '');
+  const [sendingTestEmail, setSendingTestEmail] = useState(false);
   const [isComplianceEnabled, setIsComplianceEnabled] = useState(true);
   const [isSSLMockActive, setIsSSLMockActive] = useState(true);
   const [emailAlerts, setEmailAlerts] = useState(true);
@@ -87,6 +90,7 @@ export default function SettingsView({ currentUser, userRole, onLogout, onUpdate
   // Tab: Users CRUD states
   const [usersList, setUsersList] = useState([]);
   const [userSearch, setUserSearch] = useState('');
+  const [userRoleFilter, setUserRoleFilter] = useState('all');
   const [isUserModalOpen, setIsUserModalOpen] = useState(false);
   const [userEditing, setUserEditing] = useState(null); // null for create
   // User Form fields
@@ -149,6 +153,7 @@ export default function SettingsView({ currentUser, userRole, onLogout, onUpdate
 
     if (activeTab === 'general') {
       fetchBackups();
+      fetchEmailStatus();
     } else if (activeTab === 'users') {
       fetchUsers();
       fetchCohorts();
@@ -269,6 +274,50 @@ export default function SettingsView({ currentUser, userRole, onLogout, onUpdate
     }
   };
 
+  // --- Email Configuration Status & Test ---
+  const fetchEmailStatus = async () => {
+    try {
+      const token = localStorage.getItem('token');
+      const res = await fetch('/api/admin/email-status', {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        setEmailStatus(await res.json());
+      }
+    } catch (err) {
+      console.error('Failed to load email status:', err);
+    }
+  };
+
+  const handleSendTestEmail = async (e) => {
+    e.preventDefault();
+    if (!testEmailTo.trim()) return;
+    setSendingTestEmail(true);
+    setMessage('');
+    setError('');
+    try {
+      const token = localStorage.getItem('token');
+      const res = await fetch('/api/admin/email-test', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ to: testEmailTo.trim() })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setMessage(`Test email sent successfully to ${data.to}!`);
+      } else {
+        throw new Error(data.error || 'Could not send test email.');
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSendingTestEmail(false);
+    }
+  };
+
   // --- SQLite Backup Managers ---
   const fetchBackups = async () => {
     try {
@@ -374,8 +423,12 @@ export default function SettingsView({ currentUser, userRole, onLogout, onUpdate
       email: userEmail,
       role: userRoleField,
       name: userName,
-      university: userRoleField === 'scholar' ? userUniv : null,
-      yearLevel: userRoleField === 'scholar' ? userYear : null,
+      university: (userRoleField === 'scholar' || userRoleField === 'collaborator') ? userUniv : null,
+      yearLevel: userRoleField === 'scholar'
+        ? userYear
+        : userRoleField === 'collaborator'
+          ? (userYear || 'School Program Collaborator')
+          : null,
       streakDays: parseInt(userStreak, 10) || 0,
       cohortId: userRoleField === 'scholar' && userCohortId ? parseInt(userCohortId, 10) : null,
       assignedMentorId: userRoleField === 'scholar' && userAssignedMentor ? userAssignedMentor : null
@@ -781,11 +834,18 @@ export default function SettingsView({ currentUser, userRole, onLogout, onUpdate
 
 
   // --- Filter selectors ---
-  const filteredUsers = usersList.filter(u => 
-    u.name.toLowerCase().includes(userSearch.toLowerCase()) || 
-    u.email.toLowerCase().includes(userSearch.toLowerCase()) ||
-    u.role.toLowerCase().includes(userSearch.toLowerCase())
-  );
+  const filteredUsers = usersList.filter(u => {
+    const q = userSearch.trim().toLowerCase();
+    const matchesSearch =
+      !q ||
+      u.name.toLowerCase().includes(q) ||
+      u.email.toLowerCase().includes(q) ||
+      u.role.toLowerCase().includes(q) ||
+      (u.cohort?.name || '').toLowerCase().includes(q) ||
+      (u.mentor?.name || '').toLowerCase().includes(q);
+    const matchesRole = userRoleFilter === 'all' || u.role === userRoleFilter;
+    return matchesSearch && matchesRole;
+  });
 
   const filteredLessons = lessonsList.filter(l => 
     l.title.toLowerCase().includes(lessonSearch.toLowerCase()) || 
@@ -880,85 +940,100 @@ export default function SettingsView({ currentUser, userRole, onLogout, onUpdate
       {/* Admin Title & Info */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">System Controls & Admin Hub</h1>
-          <p className="hidden sm:block text-slate-500 dark:text-slate-400 font-medium text-sm mt-1">Super-user configuration portal with complete database operations and dashboard management panels.</p>
+          <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
+            {activeTab === 'users' ? 'Users Management' : 'System Settings & Backups'}
+          </h1>
+          <p className="hidden sm:block text-slate-500 dark:text-slate-400 font-medium text-sm mt-1">
+            {activeTab === 'users'
+              ? 'Create, edit, and assign scholars, mentors, teachers, and administrators across cohorts.'
+              : 'Manage database backups, security controls, and platform configuration.'}
+          </p>
         </div>
-        <div className="flex items-center space-x-2 bg-blue-900/10 dark:bg-blue-950/30 text-blue-900 dark:text-blue-400 px-3.5 py-1.5 rounded-full border border-blue-900/20 dark:border-blue-900/40 text-xs font-bold uppercase tracking-wider">
-          <Shield size={12} className="mr-1.5" /> Operations Console
-        </div>
-      </div>
 
-      {/* Admin Level-2 Section Breadcrumb (switched via Sidebar) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-center gap-2 text-xs font-bold min-w-0">
-          <span className="text-slate-500 dark:text-slate-400">System</span>
-          <ChevronRight size={14} className="text-slate-300 dark:text-slate-600 shrink-0" />
-          <span className="text-blue-900 dark:text-yellow-400">
-            {{
-              general: 'System Parameters',
-              users: 'Users CRUD',
-              lessons: 'Curriculum CRUD',
-              announcements: 'Broadcasts CRUD',
-              submissions: 'Submissions CRUD',
-            }[activeTab] || 'System Parameters'}
-          </span>
+        {/* Clean 2-Tab Switcher */}
+        <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-1 self-start md:self-auto shadow-sm">
+          {[
+            { id: 'users', label: 'Users Management', icon: Users },
+            { id: 'general', label: 'System & Backups', icon: Database }
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const selected = (activeTab === 'users' ? 'users' : 'general') === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setActiveTab(tab.id);
+                  window.location.hash = `#/settings/${tab.id}`;
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-all ${
+                  selected
+                    ? 'bg-blue-900 text-white dark:bg-yellow-400 dark:text-slate-950 shadow-sm'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <Icon size={14} />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
         </div>
-        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-          Level 2 View
-        </span>
       </div>
 
       {/* Notifications banner */}
       {(message || error) && (
         <div className={`p-4 rounded-xl text-xs font-bold text-center border animate-fade-in ${
-          message ? 'bg-blue-50 dark:bg-blue-950/20 text-blue-900 dark:text-blue-400 border-blue-100 dark:border-blue-900/30' : 'bg-red-50 dark:bg-red-950/20 text-red-655 dark:text-red-450 border-red-100 dark:border-red-900/30'
+          message ? 'bg-blue-50 dark:bg-blue-950/30 text-blue-900 dark:text-blue-300 border-blue-200 dark:border-blue-900/40' : 'bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-300 border-red-200 dark:border-red-900/40'
         }`}>
           {message || error}
         </div>
       )}
 
       {/* Admin active content */}
-      <div className="bg-slate-50 dark:bg-transparent">
+      <div className="space-y-6">
         
         {/* TAB 1: General Parameters */}
-        {activeTab === 'general' && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-10">
+        {activeTab !== 'users' && (
+          <div className="space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div className="lg:col-span-2 space-y-6">
               
               {/* Database backups */}
               <div className="bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm space-y-4">
-                <div className="flex items-center space-x-3 text-blue-900 dark:text-yellow-450 border-b border-slate-50 dark:border-slate-800 pb-3">
+                <div className="flex items-center space-x-3 text-blue-900 dark:text-yellow-400 border-b border-slate-100 dark:border-slate-800 pb-3">
                   <Database size={18} />
-                  <h3 className="text-base font-bold text-slate-800 dark:text-white">Database Backup & Recovery</h3>
+                  <h3 className="text-base font-bold text-slate-800 dark:text-white">Database Backup &amp; Recovery</h3>
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed font-semibold">
-                  Generate secure copies of the system's SQLite database. You can download backups locally to preserve student registries, grades, and logs.
+                  Generate and download database backup snapshots to preserve scholar registries, academic records, mentorship sessions, and support logs.
                 </p>
                 
                 <button
+                  type="button"
                   onClick={handleCreateBackup}
                   disabled={backingUp}
-                  className="px-5 py-2.5 bg-blue-900 hover:bg-blue-800 dark:bg-slate-800 dark:hover:bg-slate-750 text-white rounded-xl font-bold text-xs uppercase tracking-widest flex items-center transition-all disabled:opacity-50"
+                  className="px-5 py-2.5 bg-blue-900 hover:bg-blue-800 dark:bg-yellow-400 dark:hover:bg-yellow-300 text-white dark:text-slate-950 rounded-xl font-bold text-xs uppercase tracking-widest flex items-center transition-all disabled:opacity-50"
                 >
                   <RefreshCcw size={12} className={`mr-2 ${backingUp ? 'animate-spin' : ''}`} />
                   <span>{backingUp ? 'Creating Backup...' : 'Create Full Backup'}</span>
                 </button>
 
                 <div className="mt-6 space-y-3">
-                  <h4 className="text-[10px] font-black text-slate-450 dark:text-slate-500 uppercase tracking-widest">Available Backups</h4>
+                  <h4 className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">Available Backups</h4>
                   {backups.length === 0 ? (
-                    <p className="text-xs text-slate-400 dark:text-slate-505 italic py-2">No backups created yet.</p>
+                    <p className="text-xs text-slate-400 dark:text-slate-500 italic py-2">No backups created yet.</p>
                   ) : (
-                    <div className="max-h-[220px] overflow-y-auto divide-y divide-slate-50 dark:divide-slate-800 pr-1 space-y-2.5">
+                    <div className="max-h-[220px] overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 pr-1">
                       {backups.map((b, idx) => (
-                        <div key={idx} className="flex justify-between items-center py-2 text-xs">
-                          <div>
-                            <p className="font-bold text-slate-750 dark:text-slate-300">{b.filename}</p>
-                            <p className="text-[10px] text-slate-450 dark:text-slate-550 font-medium mt-0.5">Created: {new Date(b.timestamp).toLocaleString()} • Size: {b.size}</p>
+                        <div key={idx} className="flex justify-between items-center py-2.5 text-xs gap-3">
+                          <div className="min-w-0">
+                            <p className="font-bold text-slate-700 dark:text-slate-200 truncate">{b.filename}</p>
+                            <p className="text-[10px] text-slate-400 dark:text-slate-500 font-medium mt-0.5">Created: {new Date(b.timestamp).toLocaleString()} · Size: {b.size}</p>
                           </div>
                           <button
+                            type="button"
                             onClick={() => handleDownloadBackup(b.filename)}
-                            className="px-3 py-1.5 bg-slate-50 hover:bg-slate-100 dark:bg-slate-850 dark:hover:bg-slate-750 border border-slate-200 dark:border-slate-700 text-blue-900 dark:text-yellow-450 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all shadow-sm"
+                            className="px-3 py-1.5 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-blue-900 dark:text-yellow-400 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all shrink-0"
                           >
                             Download
                           </button>
@@ -969,29 +1044,96 @@ export default function SettingsView({ currentUser, userRole, onLogout, onUpdate
                 </div>
               </div>
 
+              {/* Class Announcement & Reminder Email (SMTP) */}
+              <div className="bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+                  <div className="flex items-center space-x-3 text-blue-900 dark:text-yellow-400">
+                    <Mail size={18} />
+                    <h3 className="text-base font-bold text-slate-800 dark:text-white">Class Announcement Email (SMTP)</h3>
+                  </div>
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[10px] font-black uppercase tracking-wider ${
+                      emailStatus?.configured
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800'
+                        : 'bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800'
+                    }`}
+                  >
+                    {emailStatus?.configured ? 'SMTP Connected' : 'Console Fallback Mode'}
+                  </span>
+                </div>
+
+                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed font-medium">
+                  Automatically emails scholars when class broadcasts are posted, online/face-to-face mentorship classes are scheduled, 1 day before class, and when a live class starts.
+                </p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                  <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 p-3">
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Provider</span>
+                    <span className="mt-0.5 block font-bold text-slate-800 dark:text-white">
+                      {emailStatus?.provider || 'Checking...'}
+                    </span>
+                  </div>
+                  <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 p-3">
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Sender Address</span>
+                    <span className="mt-0.5 block font-bold text-slate-800 dark:text-white truncate">
+                      {emailStatus?.from || '—'}
+                    </span>
+                  </div>
+                </div>
+
+                {!emailStatus?.configured && (
+                  <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30 p-3.5 text-[11px] text-amber-900 dark:text-amber-200 space-y-1">
+                    <p className="font-black">To enable real email delivery, add credentials to <code className="font-bold">Backend/.env</code>:</p>
+                    <p>
+                      Set <code>GMAIL_USER</code> &amp; <code>GMAIL_APP_PASSWORD</code> (Gmail App Password) or{' '}
+                      <code>SMTP_HOST</code>, <code>SMTP_PORT</code>, <code>SMTP_USER</code>, <code>SMTP_PASS</code>, then restart the backend.
+                    </p>
+                  </div>
+                )}
+
+                <form onSubmit={handleSendTestEmail} className="flex flex-col sm:flex-row gap-2.5 pt-1">
+                  <input
+                    type="email"
+                    required
+                    value={testEmailTo}
+                    onChange={(e) => setTestEmailTo(e.target.value)}
+                    placeholder="Enter recipient email for test..."
+                    className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-xs font-semibold text-slate-800 dark:text-white outline-none focus:border-blue-900 dark:focus:border-yellow-400"
+                  />
+                  <button
+                    type="submit"
+                    disabled={sendingTestEmail}
+                    className="px-4 py-2.5 bg-blue-900 hover:bg-blue-800 dark:bg-yellow-400 dark:hover:bg-yellow-300 text-white dark:text-slate-950 rounded-xl font-bold text-xs uppercase tracking-wider inline-flex items-center justify-center gap-1.5 disabled:opacity-50 shrink-0 transition"
+                  >
+                    <Send size={13} />
+                    <span>{sendingTestEmail ? 'Sending...' : 'Send Test Email'}</span>
+                  </button>
+                </form>
+              </div>
+
               {/* Compliance toggles */}
               <div className="bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm space-y-6">
-                <div className="flex items-center space-x-3 text-blue-900 dark:text-yellow-450 border-b border-slate-50 dark:border-slate-800 pb-3">
+                <div className="flex items-center space-x-3 text-blue-900 dark:text-yellow-400 border-b border-slate-100 dark:border-slate-800 pb-3">
                   <Shield size={18} />
                   <h3 className="text-base font-bold text-slate-800 dark:text-white">System Security Parameters</h3>
                 </div>
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-4">
                     <div>
                       <p className="font-bold text-xs text-slate-800 dark:text-white">NGO Compliance Master Logs</p>
-                      <p className="text-[10px] text-slate-400 dark:text-slate-500 font-medium">Auto-forward scholar progress summaries to master NGO archives weekly.</p>
+                      <p className="text-[11px] text-slate-400 dark:text-slate-500 font-medium">Track scholar progress summaries and support records for program audits.</p>
                     </div>
-                    <button onClick={() => setIsComplianceEnabled(!isComplianceEnabled)} className={`w-12 h-6 rounded-full transition-all relative ${isComplianceEnabled ? 'bg-blue-900 dark:bg-yellow-450' : 'bg-slate-200 dark:bg-slate-800'}`}>
+                    <button type="button" onClick={() => setIsComplianceEnabled(!isComplianceEnabled)} className={`w-12 h-6 rounded-full transition-all relative shrink-0 ${isComplianceEnabled ? 'bg-blue-900 dark:bg-yellow-400' : 'bg-slate-200 dark:bg-slate-800'}`}>
                       <div className={`w-4 h-4 bg-white dark:bg-slate-950 rounded-full shadow absolute top-1 transition-all ${isComplianceEnabled ? 'right-1' : 'left-1'}`} />
                     </button>
                   </div>
 
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-4">
                     <div>
-                      <p className="font-bold text-xs text-slate-800 dark:text-white">HTTPS SSL Sandbox Enforcement</p>
-                      <p className="text-[10px] text-slate-400 dark:text-slate-500 font-medium">Verify cookies carrying Bearer tokens enforce HTTPOnly flags.</p>
+                      <p className="font-bold text-xs text-slate-800 dark:text-white">JWT Authentication &amp; Role Isolation</p>
+                      <p className="text-[11px] text-slate-400 dark:text-slate-500 font-medium">Enforce role-scoped API and WebSocket access across scholar, mentor, teacher, and admin portals.</p>
                     </div>
-                    <button onClick={() => setIsSSLMockActive(!isSSLMockActive)} className={`w-12 h-6 rounded-full transition-all relative ${isSSLMockActive ? 'bg-blue-900 dark:bg-yellow-450' : 'bg-slate-200 dark:bg-slate-800'}`}>
+                    <button type="button" onClick={() => setIsSSLMockActive(!isSSLMockActive)} className={`w-12 h-6 rounded-full transition-all relative shrink-0 ${isSSLMockActive ? 'bg-blue-900 dark:bg-yellow-400' : 'bg-slate-200 dark:bg-slate-800'}`}>
                       <div className={`w-4 h-4 bg-white dark:bg-slate-950 rounded-full shadow absolute top-1 transition-all ${isSSLMockActive ? 'right-1' : 'left-1'}`} />
                     </button>
                   </div>
@@ -1002,108 +1144,167 @@ export default function SettingsView({ currentUser, userRole, onLogout, onUpdate
 
             {/* Sidebar specs */}
             <div className="bg-white dark:bg-slate-900 p-6 rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm space-y-4 h-fit">
-              <h3 className="text-base font-bold text-slate-800 dark:text-white">System Parameters</h3>
-              <div className="space-y-3.5 text-[10px] font-bold text-slate-600 dark:text-slate-400">
-                <div className="flex justify-between border-b border-slate-50 dark:border-slate-800 pb-2.5">
-                  <span>Environment</span>
-                  <span className="font-bold text-blue-900 dark:text-yellow-450 uppercase">Local Dev</span>
+              <h3 className="text-base font-bold text-slate-800 dark:text-white">Platform Status</h3>
+              <div className="space-y-3.5 text-xs font-bold text-slate-600 dark:text-slate-400">
+                <div className="flex justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5">
+                  <span>Portal</span>
+                  <span className="font-bold text-blue-900 dark:text-yellow-400">Rise Her</span>
                 </div>
-                <div className="flex justify-between border-b border-slate-50 dark:border-slate-800 pb-2.5">
-                  <span>Database Engine</span>
-                  <span className="font-bold text-blue-900 dark:text-yellow-450">SQLite 3</span>
+                <div className="flex justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5">
+                  <span>Database</span>
+                  <span className="font-bold text-blue-900 dark:text-yellow-400">PostgreSQL / Sequelize</span>
                 </div>
-                <div className="flex justify-between border-b border-slate-50 dark:border-slate-800 pb-2.5">
-                  <span>Server Port</span>
-                  <span className="font-bold text-blue-900 dark:text-yellow-450">5000</span>
+                <div className="flex justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5">
+                  <span>Live Classroom</span>
+                  <span className="font-bold text-emerald-600 dark:text-emerald-400 flex items-center"><Check size={12} className="mr-1" /> WebRTC Ready</span>
                 </div>
-                <div className="flex justify-between border-b border-slate-50 dark:border-slate-800 pb-2.5">
-                  <span>Encryption Status</span>
+                <div className="flex justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5">
+                  <span>Auth &amp; Role Guards</span>
                   <span className="font-bold text-emerald-600 dark:text-emerald-400 flex items-center"><Check size={12} className="mr-1" /> Active</span>
                 </div>
               </div>
 
-              <div className="bg-yellow-50/50 dark:bg-yellow-950/20 border border-yellow-100 dark:border-yellow-900/30 p-4 rounded-xl text-[10px] flex items-start space-x-2">
-                <AlertTriangle className="text-yellow-600 shrink-0 mt-0.5" size={14} />
+              <div className="bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/70 dark:border-amber-900/40 p-4 rounded-xl text-[11px] flex items-start space-x-2">
+                <AlertTriangle className="text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" size={14} />
                 <div className="space-y-1">
-                  <h4 className="font-bold text-yellow-800 dark:text-yellow-550">Caution</h4>
-                  <p className="text-slate-500 dark:text-slate-400 leading-relaxed font-semibold">Database resetting is instantaneous. Back up the database before dropping relational schemas.</p>
+                  <h4 className="font-bold text-amber-900 dark:text-amber-300">Backup Reminder</h4>
+                  <p className="text-slate-600 dark:text-slate-400 leading-relaxed font-medium">Download a backup snapshot regularly before bulk user or cohort maintenance.</p>
                 </div>
               </div>
             </div>
+          </div>
+          <SettingsFooterInfoCard setCurrentView={setCurrentView} />
           </div>
         )}
 
         {/* TAB 2: Users CRUD */}
         {activeTab === 'users' && (
-          <div className="bg-white dark:bg-slate-900 rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm overflow-hidden p-6 space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="relative flex-1 max-w-sm">
-                <input
-                  type="text"
-                  placeholder="Filter users..."
-                  value={userSearch}
-                  onChange={(e) => setUserSearch(e.target.value)}
-                  className="w-full pl-9 pr-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-semibold focus:outline-none focus:border-blue-900 dark:focus:border-yellow-450 text-slate-800 dark:text-white transition-all shadow-sm"
-                />
-                <Globe size={14} className="absolute left-3 top-3 text-slate-400" />
+          <div className="bg-white dark:bg-slate-900 rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm overflow-hidden p-5 sm:p-6 space-y-5">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              {/* Role Filter Pills */}
+              <div className="inline-flex flex-wrap rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-1">
+                {[
+                  { id: 'all', label: `All (${usersList.length})` },
+                  { id: 'scholar', label: `Scholars (${usersList.filter(u => u.role === 'scholar').length})` },
+                  { id: 'mentor', label: `Mentors (${usersList.filter(u => u.role === 'mentor').length})` },
+                  { id: 'teacher', label: `Teachers (${usersList.filter(u => u.role === 'teacher').length})` },
+                  { id: 'collaborator', label: `Collaborators (${usersList.filter(u => u.role === 'collaborator').length})` },
+                  { id: 'admin', label: `Admins (${usersList.filter(u => u.role === 'admin').length})` }
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setUserRoleFilter(tab.id)}
+                    className={`rounded-lg px-3 py-1.5 text-[11px] font-bold transition-all ${
+                      userRoleFilter === tab.id
+                        ? 'bg-blue-900 text-white dark:bg-yellow-400 dark:text-slate-950 shadow-sm'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
               </div>
-              <button 
-                onClick={openUserCreate}
-                className="px-4 py-2 bg-blue-900 hover:bg-blue-800 dark:bg-slate-800 dark:hover:bg-slate-750 text-white rounded-xl font-bold text-xs uppercase tracking-widest flex items-center shadow-md shadow-blue-900/10 dark:shadow-none"
-              >
-                <Plus size={14} className="mr-1.5" /> Add User
-              </button>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="relative flex-1 sm:w-64">
+                  <input
+                    type="text"
+                    placeholder="Search name, email, cohort, mentor..."
+                    value={userSearch}
+                    onChange={(e) => setUserSearch(e.target.value)}
+                    className="w-full pl-9 pr-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold focus:outline-none focus:border-blue-900 dark:focus:border-yellow-400 text-slate-800 dark:text-white transition-all"
+                  />
+                  <Globe size={14} className="absolute left-3 top-2.5 text-slate-400" />
+                </div>
+                <button
+                  type="button"
+                  onClick={openUserCreate}
+                  className="px-4 py-2 bg-blue-900 hover:bg-blue-800 dark:bg-yellow-400 dark:hover:bg-yellow-300 text-white dark:text-slate-950 rounded-xl font-bold text-xs uppercase tracking-wider flex items-center shadow-sm shrink-0 transition"
+                >
+                  <Plus size={14} className="mr-1.5" /> Add User
+                </button>
+              </div>
             </div>
 
             {loading ? (
-              <div className="py-12 text-center text-slate-400 dark:text-slate-500 font-semibold">Loading users...</div>
+              <div className="py-12 text-center text-slate-400 dark:text-slate-500 font-semibold text-xs">Loading users...</div>
+            ) : filteredUsers.length === 0 ? (
+              <div className="py-12 text-center text-slate-400 dark:text-slate-500 font-semibold text-xs border border-dashed border-slate-200 dark:border-slate-800 rounded-2xl">
+                No accounts match this filter.
+              </div>
             ) : (
               <>
               {/* Desktop view */}
-              <div className="hidden md:block overflow-x-auto border border-slate-100 dark:border-slate-800 rounded-xl">
+              <div className="hidden md:block overflow-x-auto border border-slate-100 dark:border-slate-800 rounded-2xl">
                 <table className="w-full text-left">
-                  <thead className="bg-slate-50 dark:bg-slate-900 text-[9px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest border-b border-slate-100 dark:border-slate-800">
+                  <thead className="bg-slate-50 dark:bg-slate-950/60 text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-wider border-b border-slate-100 dark:border-slate-800">
                     <tr>
-                      <th className="px-6 py-4">User Details</th>
-                      <th className="px-6 py-4">Role</th>
-                      <th className="px-6 py-4">University / Year</th>
-                      <th className="px-6 py-4">Assignment</th>
-                      <th className="px-6 py-4">Streak</th>
-                      <th className="px-6 py-4 text-right">Actions</th>
+                      <th className="px-5 py-3.5">User Details</th>
+                      <th className="px-4 py-3.5">Role</th>
+                      <th className="px-4 py-3.5">Cohort</th>
+                      <th className="px-4 py-3.5">Assigned Mentor</th>
+                      <th className="px-4 py-3.5">Institution</th>
+                      <th className="px-5 py-3.5 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-50 dark:divide-slate-800 text-xs">
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
                     {filteredUsers.map(u => (
-                      <tr key={u.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-850/30">
-                        <td className="px-6 py-4 font-bold text-slate-800 dark:text-white">
-                          <p>{u.name}</p>
-                          <p className="text-[10px] text-slate-400 dark:text-slate-500 font-medium">{u.email}</p>
+                      <tr key={u.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors">
+                        <td className="px-5 py-3.5">
+                          <div className="flex items-center gap-3">
+                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-900/10 dark:bg-blue-950 text-[10px] font-black text-blue-900 dark:text-yellow-400 overflow-hidden">
+                              {u.avatarUrl ? <img src={u.avatarUrl} alt="" className="h-full w-full object-cover" /> : u.initials}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="font-bold text-slate-800 dark:text-white truncate">{u.name}</p>
+                              <p className="text-[10px] text-slate-400 dark:text-slate-500 font-medium truncate">{u.email}</p>
+                            </div>
+                          </div>
                         </td>
-                        <td className="px-6 py-4">
-                          <span className={`px-2 py-0.5 rounded-lg text-[9px] font-bold uppercase tracking-wider ${
-                            u.role === 'admin' ? 'bg-purple-50 dark:bg-purple-950/20 text-purple-700 dark:text-purple-400 border border-purple-100 dark:border-purple-900/30' :
-                            u.role === 'teacher' ? 'bg-orange-50 dark:bg-orange-950/20 text-orange-700 dark:text-orange-400 border border-orange-100 dark:border-orange-900/30' :
-                            u.role === 'mentor' ? 'bg-emerald-50 dark:bg-emerald-950/20 text-emerald-700 dark:text-emerald-400 border border-emerald-100 dark:border-emerald-900/30' :
-                            'bg-blue-50 dark:bg-blue-955/20 text-blue-700 dark:text-blue-400 border border-blue-100 dark:border-blue-900/30'
+                        <td className="px-4 py-3.5">
+                          <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                            u.role === 'admin' ? 'bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 border border-purple-200/70 dark:border-purple-800' :
+                            u.role === 'teacher' ? 'bg-orange-50 dark:bg-orange-950/40 text-orange-700 dark:text-orange-300 border border-orange-200/70 dark:border-orange-800' :
+                            u.role === 'mentor' ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800' :
+                            u.role === 'collaborator' ? 'bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border border-teal-200/70 dark:border-teal-800' :
+                            'bg-blue-50 dark:bg-blue-950/40 text-blue-800 dark:text-blue-300 border border-blue-200/70 dark:border-blue-800'
                           }`}>{u.role}</span>
                         </td>
-                        <td className="px-6 py-4 font-medium text-slate-500 dark:text-slate-400">
-                          {u.university ? `${u.university} (${u.yearLevel || 'Y1'})` : '-'}
+                        <td className="px-4 py-3.5 font-semibold text-slate-600 dark:text-slate-300">
+                          {u.cohort?.name ? (
+                            <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[11px] font-bold">
+                              {u.cohort.name}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
                         </td>
-                        <td className="px-6 py-4 font-medium text-slate-500 dark:text-slate-400 text-[10px]">
-                          {u.role === 'scholar' ? (u.mentor?.name || <span className="text-slate-400 italic">Unassigned</span>) : '-'}
+                        <td className="px-4 py-3.5 font-medium text-slate-600 dark:text-slate-300 text-xs">
+                          {u.role === 'scholar'
+                            ? (u.mentor?.name || <span className="text-amber-600 dark:text-amber-400 text-[11px] font-semibold">Unassigned</span>)
+                            : <span className="text-slate-400">—</span>}
                         </td>
-                        <td className="px-6 py-4 font-bold text-slate-700 dark:text-slate-300">
-                          {u.streakDays}d
+                        <td className="px-4 py-3.5 font-medium text-slate-500 dark:text-slate-400">
+                          {u.university ? `${u.university}${u.yearLevel ? ` (${u.yearLevel})` : ''}` : '—'}
                         </td>
-                        <td className="px-6 py-4 text-right space-x-2">
-                          <button onClick={() => openUserEdit(u)} className="p-1.5 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200/50 dark:border-slate-700 text-slate-650 dark:text-slate-300 rounded-lg transition-colors"><Edit2 size={12} /></button>
-                          <button 
-                            onClick={() => handleDeleteUser(u.id)} 
-                            disabled={currentUser.id === u.id}
-                            className="p-1.5 bg-red-50 hover:bg-red-100 dark:bg-red-955/20 dark:hover:bg-red-955/40 border border-red-100 dark:border-red-900/30 text-red-600 dark:text-red-400 rounded-lg transition-colors disabled:opacity-30"
+                        <td className="px-5 py-3.5 text-right space-x-1.5 whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => openUserEdit(u)}
+                            title="Edit user"
+                            className="p-1.5 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 rounded-lg transition-colors"
                           >
-                            <Trash2 size={12} />
+                            <Edit2 size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteUser(u.id)}
+                            disabled={currentUser.id === u.id}
+                            title="Delete user"
+                            className="p-1.5 bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:hover:bg-red-950/70 border border-red-200/70 dark:border-red-900/50 text-red-600 dark:text-red-400 rounded-lg transition-colors disabled:opacity-30"
+                          >
+                            <Trash2 size={13} />
                           </button>
                         </td>
                       </tr>
@@ -1113,41 +1314,45 @@ export default function SettingsView({ currentUser, userRole, onLogout, onUpdate
               </div>
 
               {/* Mobile card-based view */}
-              <div className="space-y-4 md:hidden">
+              <div className="space-y-3 md:hidden">
                 {filteredUsers.map(u => (
                   <div key={u.id} className="bg-slate-50 dark:bg-slate-950 p-4 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm space-y-3">
-                    <div className="flex justify-between items-start">
-                      <div>
-                        <h4 className="font-bold text-slate-800 dark:text-white text-sm">{u.name}</h4>
-                        <p className="text-[10px] text-slate-400 dark:text-slate-500 font-medium">{u.email}</p>
+                    <div className="flex justify-between items-start gap-2">
+                      <div className="min-w-0">
+                        <h4 className="font-bold text-slate-800 dark:text-white text-sm truncate">{u.name}</h4>
+                        <p className="text-[11px] text-slate-400 dark:text-slate-500 font-medium truncate">{u.email}</p>
                       </div>
-                      <span className={`px-2 py-0.5 rounded-lg text-[9px] font-bold uppercase tracking-wider ${
-                        u.role === 'admin' ? 'bg-purple-50 dark:bg-purple-950/20 text-purple-700 dark:text-purple-400 border border-purple-100 dark:border-purple-900/30' :
-                        u.role === 'teacher' ? 'bg-orange-50 dark:bg-orange-950/20 text-orange-700 dark:text-orange-400 border border-orange-100 dark:border-orange-900/30' :
-                        u.role === 'mentor' ? 'bg-emerald-50 dark:bg-emerald-955/20 text-emerald-700 dark:text-emerald-400 border border-emerald-100 dark:border-emerald-900/30' :
-                        'bg-blue-50 dark:bg-blue-955/20 text-blue-700 dark:text-blue-400 border border-blue-100 dark:border-blue-900/30'
+                      <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider shrink-0 ${
+                        u.role === 'admin' ? 'bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300' :
+                        u.role === 'teacher' ? 'bg-orange-50 dark:bg-orange-950/40 text-orange-700 dark:text-orange-300' :
+                        u.role === 'mentor' ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300' :
+                        u.role === 'collaborator' ? 'bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300' :
+                        'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300'
                       }`}>{u.role}</span>
                     </div>
 
-                    <div className="flex justify-between items-center pt-2 border-t border-slate-200/40 dark:border-slate-850/60">
+                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200/60 dark:border-slate-800 text-xs">
                       <div>
-                        <span className="text-[9px] text-slate-400 dark:text-slate-500 block font-semibold uppercase tracking-wider">Univ / Year</span>
-                        <span className="text-xs text-slate-650 dark:text-slate-300 font-bold">{u.university ? `${u.university} (${u.yearLevel || 'Y1'})` : '-'}</span>
+                        <span className="text-[9px] text-slate-400 block font-bold uppercase tracking-wider">Cohort</span>
+                        <span className="font-bold text-slate-700 dark:text-slate-300">{u.cohort?.name || '—'}</span>
                       </div>
                       <div className="text-right">
-                        <span className="text-[9px] text-slate-400 dark:text-slate-500 block font-semibold uppercase tracking-wider">Streak</span>
-                        <span className="text-xs font-bold text-slate-700 dark:text-slate-300">{u.streakDays}d</span>
+                        <span className="text-[9px] text-slate-400 block font-bold uppercase tracking-wider">Mentor</span>
+                        <span className="font-bold text-slate-700 dark:text-slate-300">
+                          {u.role === 'scholar' ? (u.mentor?.name || 'Unassigned') : '—'}
+                        </span>
                       </div>
                     </div>
 
-                    <div className="flex justify-end space-x-2 pt-2 border-t border-slate-200/40 dark:border-slate-850/60">
-                      <button onClick={() => openUserEdit(u)} className="px-3 py-1.5 bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-650 dark:text-slate-300 rounded-lg text-xs font-bold transition-all flex items-center space-x-1">
+                    <div className="flex justify-end space-x-2 pt-2 border-t border-slate-200/60 dark:border-slate-800">
+                      <button type="button" onClick={() => openUserEdit(u)} className="px-3 py-1.5 bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-lg text-xs font-bold transition-all flex items-center space-x-1">
                         <Edit2 size={12} /> <span>Edit</span>
                       </button>
-                      <button 
-                        onClick={() => handleDeleteUser(u.id)} 
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteUser(u.id)}
                         disabled={currentUser.id === u.id}
-                        className="px-3 py-1.5 bg-red-50 hover:bg-red-100 dark:bg-red-955/20 dark:hover:bg-red-955/40 border border-red-100 dark:border-red-900/30 text-red-600 dark:text-red-450 rounded-lg text-xs font-bold transition-all flex items-center space-x-1 disabled:opacity-30"
+                        className="px-3 py-1.5 bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:hover:bg-red-950/70 border border-red-200/70 dark:border-red-900/50 text-red-600 dark:text-red-400 rounded-lg text-xs font-bold transition-all flex items-center space-x-1 disabled:opacity-30"
                       >
                         <Trash2 size={12} /> <span>Delete</span>
                       </button>
@@ -1466,6 +1671,7 @@ export default function SettingsView({ currentUser, userRole, onLogout, onUpdate
                       <option value="scholar">Scholar</option>
                       <option value="mentor">Mentor</option>
                       <option value="teacher">Teacher</option>
+                      <option value="collaborator">Collaborator (School Volunteer)</option>
                       <option value="admin">Admin</option>
                     </select>
                   </div>
@@ -1474,6 +1680,34 @@ export default function SettingsView({ currentUser, userRole, onLogout, onUpdate
                     <input type="number" value={userStreak} onChange={e => setUserStreak(e.target.value)} className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-xl text-xs font-semibold focus:outline-none focus:border-blue-900 dark:focus:border-yellow-450 focus:bg-white dark:focus:bg-slate-900 text-slate-805 dark:text-white" />
                   </div>
                 </div>
+
+                {userRoleField === 'collaborator' && (
+                  <div className="space-y-4 border-t border-slate-50 dark:border-slate-800 pt-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="space-y-1">
+                        <label className="text-[9px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest block">Assigned Volunteering School *</label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="e.g. Lycee de Kigali"
+                          value={userUniv}
+                          onChange={e => setUserUniv(e.target.value)}
+                          className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-xl text-xs font-semibold focus:outline-none focus:border-blue-900 dark:focus:border-yellow-450 focus:bg-white dark:focus:bg-slate-900 text-slate-805 dark:text-white"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[9px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest block">Program / Role Title</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. School Program Collaborator"
+                          value={userYear}
+                          onChange={e => setUserYear(e.target.value)}
+                          className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-xl text-xs font-semibold focus:outline-none focus:border-blue-900 dark:focus:border-yellow-450 focus:bg-white dark:focus:bg-slate-900 text-slate-805 dark:text-white"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {userRoleField === 'scholar' && (
                   <div className="space-y-4 border-t border-slate-50 dark:border-slate-800 pt-4">

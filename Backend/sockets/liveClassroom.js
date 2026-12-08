@@ -50,7 +50,7 @@ export async function verifyLiveSessionAccess(sessionId, user) {
     return { allowed: false, status: 404, reason: 'Live classroom session not found.' };
   }
 
-  const isHost = user.role === 'admin' || session.hostId === user.id || isHostRole(user.role);
+  const isHost = user.role === 'admin' || user.role === 'teacher' || session.hostId === user.id;
   if (isHost) {
     return { allowed: true, session, isHost: true, participant: null };
   }

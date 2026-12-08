@@ -31,7 +31,7 @@ const endpoints = {
 
 const titles = {
   'academic-results': ['Academic results', 'Record multi-module transcripts with marks out of 100, credits per module, weighted averages, and filtered reports.'],
-  'friendly-weeks': ['Friendly Weeks', 'Pair every member within their respective cohort so each scholar pairs with every cohort peer before any pair repeats.'],
+  'friendly-weeks': ['Friendly Weeks', 'Automatic weekly cohort pairings every Monday — every scholar pairs with all cohort peers before any pair repeats, with no manual confirmation required.'],
   mentorship: ['Mentorship', 'Guided mentorship modules, tasks, and mentoring plans.'],
   assistance: ['Support & Assistance', 'View support totals by category, inspect transaction timelines, and request assistance when needed.'],
 };
@@ -134,11 +134,13 @@ export default function ProgramWorkspace({
       ];
     }
     if (userRole === 'mentor') {
-      return views.filter((v) => v.id !== 'assistance');
+      return [
+        { id: 'mentorship', label: 'Mentorship', icon: MessageCircle },
+      ];
     }
     return views;
   }, [userRole]);
-  const defaultView = isTeacher ? 'mentorship' : 'academic-results';
+  const defaultView = isTeacher || userRole === 'mentor' ? 'mentorship' : 'academic-results';
   const activeView = availableViews.some((view) => view.id === currentView) ? currentView : defaultView;
   const isScholar = userRole === 'scholar' || userRole === 'beneficiary';
   const isStaff = ['mentor', 'teacher', 'admin', 'staff'].includes(userRole);
@@ -490,7 +492,7 @@ export default function ProgramWorkspace({
                   ))}
                 </select>
                 <button type="button" onClick={generatePairings} disabled={isSaving} className={quietButtonClass}>
-                  <Sparkles size={15} /> Generate Cohort Round-Robin Pairings
+                  <Sparkles size={15} /> Pre-Generate Next Week
                 </button>
               </>
             )}
@@ -500,6 +502,28 @@ export default function ProgramWorkspace({
               </button>
             )}
           </div>
+
+          {activeView === 'friendly-weeks' && (
+            <div className="rounded-2xl border border-emerald-200/80 dark:border-emerald-900/60 bg-gradient-to-r from-emerald-50/80 via-white to-blue-50/60 dark:from-emerald-950/30 dark:via-slate-900 dark:to-blue-950/20 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-400">
+                  <CheckCircle2 size={16} />
+                </span>
+                <div>
+                  <p className="text-xs font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                    Automatic Weekly Pairing Active
+                  </p>
+                  <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
+                    New cohort pairings are created and activated automatically every Monday with no confirmation needed.
+                  </p>
+                </div>
+              </div>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-900 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-300 self-start sm:self-center shrink-0">
+                <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                Auto-Confirmed Weekly
+              </span>
+            </div>
+          )}
 
           {activeView === 'friendly-weeks' && cohortCycleReport.length > 0 && (
             <div className="rounded-2xl border border-blue-200 bg-blue-50/70 p-4 dark:border-blue-900 dark:bg-blue-950/30">
@@ -690,12 +714,11 @@ export default function ProgramWorkspace({
                   title={`${record.beneficiary_one_name} & ${record.beneficiary_two_name}`}
                   subtitle={`Week of ${record.week_start}`}
                   badge={record.cohort_name}
-                  status={record.status}
+                  status={record.status === 'Pending' ? 'Confirmed' : record.status}
                 >
                   {record.notes && <p className="text-sm text-slate-600 dark:text-slate-300">{record.notes}</p>}
-                  {isStaff && (
+                  {isStaff && record.status !== 'Cancelled' && (
                     <div className="mt-3 flex gap-2">
-                      <button type="button" onClick={() => changeStatus(`/api/program/friendly-weeks/${record.id}`, { status: 'Confirmed' }, 'Pairing confirmed.')} className={quietButtonClass}>Confirm</button>
                       <button type="button" onClick={() => changeStatus(`/api/program/friendly-weeks/${record.id}`, { status: 'Cancelled' }, 'Pairing cancelled.')} className={quietButtonClass}>Cancel pairing</button>
                     </div>
                   )}

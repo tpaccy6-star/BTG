@@ -1,7 +1,8 @@
 import express from 'express';
 import { Op } from 'sequelize';
-import { Announcement, User, Notification } from '../models.js';
+import { Announcement, Cohort, User, Notification } from '../models.js';
 import { authenticateToken } from '../middleware/auth.js';
+import { sendClassAnnouncementEmail } from '../utils/mentorshipMailer.js';
 
 const router = express.Router();
 
@@ -71,7 +72,10 @@ router.post('/', authenticateToken, async (req, res) => {
       userWhereClause.cohortId = targetCohortId;
     }
     
-    const targetUsers = await User.findAll({ where: userWhereClause });
+    const targetUsers = await User.findAll({
+      where: userWhereClause,
+      attributes: ['id', 'name', 'email']
+    });
     const notifications = targetUsers.map(u => ({
       userId: u.id,
       title: `New Announcement: ${title}`,
@@ -81,7 +85,25 @@ router.post('/', authenticateToken, async (req, res) => {
     }));
     await Notification.bulkCreate(notifications);
 
-    res.json({ success: true, announcement });
+    // Send class announcement email to targeted recipients
+    let cohortName = null;
+    if (targetCohortId) {
+      const cohort = await Cohort.findByPk(parseInt(targetCohortId, 10), { attributes: ['name'] });
+      cohortName = cohort?.name || null;
+    }
+    const emailDispatch = await sendClassAnnouncementEmail({
+      recipients: targetUsers,
+      title,
+      content,
+      author: req.user.name,
+      cohortName,
+      targetRole: effectiveTargetRole
+    }).catch((err) => {
+      console.error('Announcement email dispatch failed:', err.message);
+      return { sentCount: 0, mode: 'error', failed: targetUsers.length };
+    });
+
+    res.json({ success: true, announcement, emailDispatch });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to create announcement.' });

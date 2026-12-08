@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { 
-  GraduationCap, Users, Award, Shield, Flame, 
+  GraduationCap, Users, Award, Shield, Flame, Building2,
   Lock, Mail, AlertCircle, Sparkles,
   Eye, EyeOff, Sun, Moon
 } from 'lucide-react';
@@ -475,7 +475,8 @@ export default function LoginPage({ onLoginSuccess, isDarkMode = false, setIsDar
                     { r: 'scholar', l: 'Scholar Account', email: 'scholar@generationrise.org', i: GraduationCap, color: 'text-blue-900 dark:text-yellow-400 hover:border-blue-500 hover:bg-blue-50/25 dark:hover:bg-[#20324a]' },
                     { r: 'mentor', l: 'Mentor Account', email: 'mentor@generationrise.org', i: Users, color: 'text-emerald-700 dark:text-emerald-400 hover:border-emerald-500 hover:bg-emerald-50/25 dark:hover:bg-[#20324a]' },
                     { r: 'teacher', l: 'Teacher Account', email: 'teacher@generationrise.org', i: Award, color: 'text-orange-700 dark:text-orange-400 hover:border-orange-500 hover:bg-orange-50/25 dark:hover:bg-[#20324a]' },
-                    { r: 'admin', l: 'Admin Account', email: 'admin@generationrise.org', i: Shield, color: 'text-purple-700 dark:text-purple-400 hover:border-purple-500 hover:bg-purple-50/25 dark:hover:bg-[#20324a]' }
+                    { r: 'admin', l: 'Admin Account', email: 'admin@generationrise.org', i: Shield, color: 'text-purple-700 dark:text-purple-400 hover:border-purple-500 hover:bg-purple-50/25 dark:hover:bg-[#20324a]' },
+                    { r: 'collaborator', l: 'School Collaborator', email: 'collaborator@generationrise.org', i: Building2, color: 'text-teal-700 dark:text-teal-400 hover:border-teal-500 hover:bg-teal-50/25 dark:hover:bg-[#20324a]', span: 'sm:col-span-2' }
                   ].map(preset => {
                     const PresetIcon = preset.i;
                     const isSelected = email === preset.email;
@@ -484,7 +485,7 @@ export default function LoginPage({ onLoginSuccess, isDarkMode = false, setIsDar
                         key={preset.r}
                         type="button"
                         onClick={() => handlePresetSelect(preset.email)}
-                        className={`rise-card-interactive flex flex-col p-4 rounded-2xl bg-slate-50 dark:bg-[#20324a] border transition-all text-left cursor-pointer active:scale-98 ${preset.color} ${
+                        className={`rise-card-interactive flex flex-col p-4 rounded-2xl bg-slate-50 dark:bg-[#20324a] border transition-all text-left cursor-pointer active:scale-98 ${preset.color} ${preset.span || ''} ${
                           isSelected 
                             ? 'ring-2 ring-yellow-400 border-yellow-500 scale-[1.02] bg-yellow-50/20 shadow-md' 
                             : 'border-slate-200/70 dark:border-[#2c405b]'

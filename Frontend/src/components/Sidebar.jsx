@@ -14,6 +14,7 @@ import {
   HeartHandshake,
   Megaphone,
   Layers,
+  Building2,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -49,17 +50,18 @@ function getRoleNavTree(userRole) {
     ];
   }
 
+  if (userRole === 'collaborator') {
+    return [
+      { id: 'school-reports', icon: Building2, label: 'School Reports', view: 'school-reports', hash: '#/school-reports' },
+      { id: 'chat', icon: MessageCircle, label: 'Messages', view: 'chat', hash: '#/chat' },
+      { id: 'settings', icon: Settings, label: 'Settings', view: 'settings', hash: '#/settings' },
+    ];
+  }
+
   if (userRole === 'mentor') {
     return [
       { id: 'scholars', icon: Users, label: 'My Scholars', view: 'scholars', hash: '#/scholars' },
-      {
-        id: 'programs',
-        icon: Database,
-        label: 'Program Suite',
-        view: 'programs',
-        hash: '#/programs',
-        children: programChildren.filter((c) => c.id !== 'assistance'),
-      },
+      { id: 'mentorship', icon: HeartHandshake, label: 'Mentorship', view: 'mentorship', hash: '#/mentorship' },
       { id: 'announcements', icon: Megaphone, label: 'Broadcasts', view: 'announcements', hash: '#/announcements' },
       { id: 'chat', icon: MessageCircle, label: 'Messages', view: 'chat', hash: '#/chat' },
     ];
@@ -74,6 +76,7 @@ function getRoleNavTree(userRole) {
       { id: 'dashboard', icon: Home, label: 'Global Hub', view: 'dashboard', hash: '#/dashboard' },
       { id: 'cohorts', icon: Layers, label: 'Cohorts', view: 'cohorts', hash: '#/cohorts' },
       { id: 'programs', icon: Database, label: 'Program Suite', view: 'mentorship', hash: '#/mentorship', children: teacherProgramChildren },
+      { id: 'school-reports', icon: Building2, label: 'School Reports', view: 'school-reports', hash: '#/school-reports' },
       { id: 'announcements', icon: Megaphone, label: 'Broadcasts', view: 'announcements', hash: '#/announcements' },
       { id: 'chat', icon: MessageCircle, label: 'Messages', view: 'chat', hash: '#/chat' },
     ];
@@ -83,19 +86,14 @@ function getRoleNavTree(userRole) {
   return [
     { id: 'dashboard', icon: Shield, label: 'Overview', view: 'dashboard', hash: '#/dashboard' },
     ...(userRole === 'admin' ? [{ id: 'cohorts', icon: Layers, label: 'Cohorts', view: 'cohorts', hash: '#/cohorts' }] : []),
-    { id: 'users', icon: Users, label: 'User Directory', view: 'users', hash: '#/users' },
+    ...(userRole === 'admin'
+      ? [{ id: 'users', icon: Users, label: 'Users', view: 'settings', subType: 'settings', subValue: 'users', hash: '#/settings/users' }]
+      : []),
     { id: 'programs', icon: Database, label: 'Program Suite', view: 'programs', hash: '#/programs', children: programChildren },
-    { id: 'curriculum', icon: BookOpen, label: 'Curriculum', view: 'curriculum', hash: '#/curriculum', children: pillarChildren('curriculum', 'curriculum') },
-    {
-      id: 'settings',
-      icon: Settings,
-      label: 'System',
-      view: 'settings',
-      hash: '#/settings',
-      children: userRole === 'admin' ? settingsChildren : undefined,
-    },
+    { id: 'school-reports', icon: Building2, label: 'School Reports', view: 'school-reports', hash: '#/school-reports' },
     { id: 'announcements', icon: Megaphone, label: 'Broadcasts', view: 'announcements', hash: '#/announcements' },
     { id: 'chat', icon: MessageCircle, label: 'Messages', view: 'chat', hash: '#/chat' },
+    { id: 'settings', icon: Settings, label: 'Settings', view: 'settings', subType: 'settings', subValue: 'general', hash: '#/settings/general' },
   ];
 }
 
@@ -128,6 +126,9 @@ export default function Sidebar({
   const isParentActive = (item) => {
     if (item.children?.length) {
       return item.children.some((c) => isChildActive(c)) || currentView === item.view;
+    }
+    if (item.subType === 'settings') {
+      return currentView === 'settings' && subRoutes.settings === item.subValue;
     }
     return currentView === item.view;
   };
@@ -376,7 +377,11 @@ export default function Sidebar({
         >
           <button
             type="button"
-            onClick={() => handleSelectItem({ view: 'dashboard', hash: '#/dashboard' })}
+            onClick={() => handleSelectItem(
+              userRole === 'collaborator'
+                ? { view: 'school-reports', hash: '#/school-reports' }
+                : { view: 'dashboard', hash: '#/dashboard' }
+            )}
             className="rise-brand-mark flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border p-1.5 shadow-md"
           >
             <img src="/rise-logo.png" alt="Rise Her" className="h-full w-full object-contain logo-sharp" />

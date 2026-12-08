@@ -5,11 +5,12 @@ import { motion } from 'framer-motion';
 
 export default function DirectMessagesView({ currentUser, userRole }) {
   const isTeacher = userRole === 'teacher';
+  const isCollaborator = userRole === 'collaborator';
   const [contacts, setContacts] = useState([]);
   const [cohortChannels, setCohortChannels] = useState([]);
   const [messages, setMessages] = useState([]);
   const [activeContactId, setActiveContactId] = useState(
-    userRole === 'mentor' || userRole === 'teacher' ? null : 'group-all'
+    userRole === 'mentor' || userRole === 'teacher' || userRole === 'collaborator' ? null : 'group-all'
   );
   const [messageInput, setMessageInput] = useState('');
   const [contactSearch, setContactSearch] = useState('');
@@ -64,10 +65,17 @@ export default function DirectMessagesView({ currentUser, userRole }) {
         if (savedChannel) {
           localStorage.removeItem('activeChatChannel');
         }
-        setActiveContactId(current => savedChannel || current || (
+        const isSavedChannelValid = Boolean(
+          savedChannel && (
+            safeContacts.some(c => c.id === savedChannel) ||
+            (userRole !== 'mentor' && userRole !== 'collaborator' && safeCohorts.some(c => c.channelId === savedChannel)) ||
+            (userRole !== 'mentor' && userRole !== 'teacher' && userRole !== 'collaborator' && savedChannel === 'group-all')
+          )
+        );
+        setActiveContactId(current => (isSavedChannelValid ? savedChannel : null) || current || (
           userRole === 'teacher'
             ? (safeCohorts[0]?.channelId || safeContacts[0]?.id || null)
-            : userRole === 'mentor'
+            : (userRole === 'mentor' || userRole === 'collaborator')
               ? safeContacts[0]?.id || null
               : 'group-all'
         ));
@@ -130,7 +138,7 @@ export default function DirectMessagesView({ currentUser, userRole }) {
   const activeCohortChannel = cohortChannels.find(cohort => cohort.channelId === activeContactId);
   const activeContact = contacts.find(contact => contact.id === activeContactId);
   const isCohortActive = Boolean(activeCohortChannel);
-  const canCompose = Boolean(activeContact || activeCohortChannel || (activeContactId === 'group-all' && !isTeacher && userRole !== 'mentor'));
+  const canCompose = Boolean(activeContact || activeCohortChannel || (activeContactId === 'group-all' && !isTeacher && userRole !== 'mentor' && !isCollaborator));
 
   const visibleCohortChannels = cohortChannels.filter(cohort =>
     cohort.name.toLowerCase().includes(contactSearch.trim().toLowerCase()) ||
@@ -144,6 +152,14 @@ export default function DirectMessagesView({ currentUser, userRole }) {
           contacts: contacts.filter(contact => contact.role === 'admin')
         },
         {
+          label: 'Mentors',
+          contacts: contacts.filter(contact => contact.role === 'mentor')
+        },
+        {
+          label: 'School Collaborators',
+          contacts: contacts.filter(contact => contact.role === 'collaborator')
+        },
+        {
           label: 'Individual Scholars',
           contacts: contacts.filter(contact => ['scholar', 'beneficiary'].includes(contact.role))
         }
@@ -151,17 +167,24 @@ export default function DirectMessagesView({ currentUser, userRole }) {
     : userRole === 'mentor'
       ? [
           {
-            label: 'Assigned scholars',
+            label: 'My Mentees',
             contacts: contacts.filter(contact => ['scholar', 'beneficiary'].includes(contact.role))
           },
           {
-            label: 'Staff members',
-            contacts: contacts.filter(contact => !['scholar', 'beneficiary'].includes(contact.role))
+            label: 'Staff',
+            contacts: contacts.filter(contact => ['admin', 'teacher'].includes(contact.role))
           }
         ]
-      : [
-          { label: 'People', contacts }
-        ];
+      : isCollaborator
+        ? [
+            {
+              label: 'Program Staff',
+              contacts: contacts.filter(contact => ['admin', 'teacher'].includes(contact.role))
+            }
+          ]
+        : [
+            { label: 'People', contacts }
+          ];
   const conversationMessages = messages.filter(message => {
     if (activeContactId === 'group-all') return message.recipientId === 'group-all';
     if (String(activeContactId || '').startsWith('cohort-')) return message.recipientId === activeContactId;
@@ -275,15 +298,17 @@ export default function DirectMessagesView({ currentUser, userRole }) {
           <h1 className="text-xl font-black tracking-tight text-blue-955 dark:text-white">Messages</h1>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             {isTeacher
-              ? 'Message cohorts, individual scholars, or administrators.'
+              ? 'Message cohorts, individual scholars, mentors, collaborators, or administrators.'
               : userRole === 'mentor'
-                ? 'Message staff and your assigned scholars.'
-                : 'Message anyone in your community or join the group conversation.'}
+                ? 'Communicate with your assigned mentee(s) and staff only.'
+                : isCollaborator
+                  ? 'Communicate with program staff about your school volunteering program.'
+                  : 'Message anyone in your community or join the group conversation.'}
           </p>
         </div>
         <div className="flex-1 space-y-4 overflow-y-auto p-4">
           {error && <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">{error}</p>}
-          {userRole !== 'mentor' && !isTeacher && (
+          {userRole !== 'mentor' && !isTeacher && !isCollaborator && (
             <button
               type="button"
               onClick={() => {
@@ -318,7 +343,15 @@ export default function DirectMessagesView({ currentUser, userRole }) {
               <input
                 value={contactSearch}
                 onChange={event => setContactSearch(event.target.value)}
-                placeholder={isTeacher ? 'Search cohorts, scholars, or admin' : 'Search people'}
+                placeholder={
+                  isTeacher
+                    ? 'Search cohorts, scholars, mentors, collaborators, or admin'
+                    : userRole === 'mentor'
+                      ? 'Search my mentees or staff'
+                      : isCollaborator
+                        ? 'Search program staff'
+                        : 'Search people'
+                }
                 className="min-w-0 flex-1 bg-transparent py-2.5 text-xs outline-none dark:text-white"
               />
             </label>
@@ -418,8 +451,10 @@ export default function DirectMessagesView({ currentUser, userRole }) {
           {contacts.length === 0 && !error && !loading && (
             <p className="px-3 py-5 text-sm text-slate-400">
               {userRole === 'mentor'
-                ? 'No staff or assigned scholars are available to message.'
-                : 'No contacts are available.'}
+                ? 'No assigned mentees or staff are available to message.'
+                : isCollaborator
+                  ? 'No program staff are available to message.'
+                  : 'No contacts are available.'}
             </p>
           )}
           {contacts.length > 0 && visibleContactGroups.length === 0 && contactSearch && (

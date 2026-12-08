@@ -17,6 +17,8 @@ import {
 } from '../models.js';
 import { authenticateToken } from '../middleware/auth.js';
 import {
+  dispatchFaceToFaceClassEmail,
+  dispatchLiveClassStartedEmail,
   dispatchOnlineSessionReminder,
   runMentorshipReminderSweep,
   safeParseJsonArray
@@ -28,6 +30,22 @@ router.use(authenticateToken);
 
 const staffRoles = new Set(['teacher', 'admin', 'mentor']);
 const isStaff = (user) => staffRoles.has(user?.role);
+
+async function getMentorAssignedScholarIds(mentorId) {
+  const mentees = await User.findAll({
+    where: { role: 'scholar', assignedMentorId: mentorId },
+    attributes: ['id']
+  });
+  return new Set(mentees.map((m) => m.id));
+}
+
+async function canMentorManageSession(user, session) {
+  if (user?.role !== 'mentor') return true;
+  if (session.createdById === user.id) return true;
+  const menteeIds = await getMentorAssignedScholarIds(user.id);
+  const sessionScholarIds = safeParseJsonArray(session.scholarIdsJson);
+  return sessionScholarIds.length > 0 && sessionScholarIds.every((id) => menteeIds.has(id));
+}
 
 const uploadDir = path.resolve(
   process.env.PROGRAM_UPLOAD_DIR || path.join(process.cwd(), 'private_uploads')
@@ -359,6 +377,13 @@ router.get('/', asyncRoute(async (req, res) => {
       const cohortIds = safeParseJsonArray(s.cohortIdsJson).map(Number);
       return scholarIds.includes(req.user.id) || (account?.cohortId && cohortIds.includes(Number(account.cohortId)));
     });
+  } else if (req.user.role === 'mentor') {
+    const menteeIds = await getMentorAssignedScholarIds(req.user.id);
+    filtered = allSessions.filter((s) => {
+      if (s.createdById === req.user.id) return true;
+      const scholarIds = safeParseJsonArray(s.scholarIdsJson);
+      return scholarIds.some((id) => menteeIds.has(id));
+    });
   }
 
   res.json(await serializeSessions(filtered, req.user));
@@ -403,11 +428,26 @@ router.post('/', asyncRoute(async (req, res) => {
     return fail(res, 422, 'Please choose a date and time for an online mentorship session so automatic reminders can be scheduled.');
   }
 
-  const cohortIds = [...new Set((Array.isArray(rawCohortIds) ? rawCohortIds : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+  let cohortIds = [...new Set((Array.isArray(rawCohortIds) ? rawCohortIds : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
   let scholarIds = [...new Set((Array.isArray(rawScholarIds) ? rawScholarIds : []).filter((id) => typeof id === 'string' && id.trim()))];
 
-  // If cohorts are selected and no explicit scholar list was sent, resolve all scholars in selected cohorts
-  if (cohortIds.length > 0 && scholarIds.length === 0) {
+  // Mentors may only schedule mentorship sessions with their assigned mentee(s)
+  if (req.user.role === 'mentor') {
+    const menteeIds = await getMentorAssignedScholarIds(req.user.id);
+    cohortIds = [];
+    if (scholarIds.length === 0) {
+      scholarIds = [...menteeIds];
+    } else {
+      const hasUnauthorized = scholarIds.some((id) => !menteeIds.has(id));
+      if (hasUnauthorized) {
+        return fail(res, 403, 'Mentors can only create mentorship sessions with their assigned mentee(s).');
+      }
+    }
+    if (scholarIds.length === 0) {
+      return fail(res, 422, 'You do not have any assigned mentees to invite.');
+    }
+  } else if (cohortIds.length > 0 && scholarIds.length === 0) {
+    // If cohorts are selected and no explicit scholar list was sent, resolve all scholars in selected cohorts
     const cohortScholars = await User.findAll({
       where: { role: 'scholar', cohortId: { [Op.in]: cohortIds } },
       attributes: ['id']
@@ -485,6 +525,9 @@ router.post('/', asyncRoute(async (req, res) => {
         link: '#/mentorship'
       }))
     );
+    dispatchFaceToFaceClassEmail(session).catch((err) => {
+      console.error('Face-to-face class email dispatch failed:', err.message);
+    });
   }
 
   const reloaded = await MentorshipSession.findByPk(session.id, { include: sessionIncludes() });
@@ -497,6 +540,9 @@ router.patch('/:sessionId', asyncRoute(async (req, res) => {
   if (!isStaff(req.user)) return fail(res, 403, 'Staff access is required.');
   const session = await MentorshipSession.findByPk(req.params.sessionId);
   if (!session) return fail(res, 404, 'Mentorship session not found.');
+  if (!(await canMentorManageSession(req.user, session))) {
+    return fail(res, 403, 'Mentors can only manage sessions for their assigned mentee(s).');
+  }
 
   const body = req.body || {};
   const updates = {};
@@ -590,6 +636,9 @@ router.post('/:sessionId/launch-live', asyncRoute(async (req, res) => {
   }
 
   const staffCaller = isStaff(req.user);
+  if (req.user.role === 'mentor' && !(await canMentorManageSession(req.user, session))) {
+    return fail(res, 403, 'Mentors can only launch live sessions with their assigned mentee(s).');
+  }
   if (!staffCaller) {
     const scholarIds = safeParseJsonArray(session.scholarIdsJson);
     const cohortIds = safeParseJsonArray(session.cohortIdsJson).map(Number);
@@ -670,6 +719,11 @@ router.post('/:sessionId/launch-live', asyncRoute(async (req, res) => {
         }
       })
     );
+
+    // Send "Live Class Started — Join Now" email asynchronously so room launch stays instant
+    dispatchLiveClassStartedEmail(session, liveSession.id, req.user.name || session.mentorName).catch((err) => {
+      console.error('Live class started email dispatch failed:', err.message);
+    });
   }
 
   const reloaded = await MentorshipSession.findByPk(session.id, { include: sessionIncludes() });
@@ -691,6 +745,9 @@ router.delete('/:sessionId', asyncRoute(async (req, res) => {
     ]
   });
   if (!session) return fail(res, 404, 'Mentorship session not found.');
+  if (!(await canMentorManageSession(req.user, session))) {
+    return fail(res, 403, 'Mentors can only delete sessions they created for their assigned mentee(s).');
+  }
 
   const keysToDelete = [
     ...(session.materials || []).map((m) => m.storageKey),
@@ -979,6 +1036,9 @@ router.post('/:sessionId/send-reminder', asyncRoute(async (req, res) => {
   if (!session) return fail(res, 404, 'Mentorship session not found.');
   if (session.deliveryMode !== 'online') {
     return fail(res, 400, 'Automatic email reminders are configured for online mentorship sessions.');
+  }
+  if (!(await canMentorManageSession(req.user, session))) {
+    return fail(res, 403, 'Mentors can only send reminders for sessions with their assigned mentee(s).');
   }
   const type = req.body?.type === 'day_before' || req.body?.type === 'exact_time' ? req.body.type : 'scheduled';
   const result = await dispatchOnlineSessionReminder(session, type);

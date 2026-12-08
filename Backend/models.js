@@ -18,7 +18,7 @@ export const User = sequelize.define('User', {
     allowNull: false
   },
   role: {
-    type: DataTypes.ENUM('scholar', 'mentor', 'teacher', 'admin'),
+    type: DataTypes.ENUM('scholar', 'mentor', 'teacher', 'admin', 'collaborator'),
     allowNull: false
   },
   name: {
@@ -1166,6 +1166,111 @@ export const LiveSessionParticipant = sequelize.define('LiveSessionParticipant',
   ]
 });
 
+export const SchoolMeetingReport = sequelize.define('SchoolMeetingReport', {
+  id: {
+    type: DataTypes.UUID,
+    defaultValue: DataTypes.UUIDV4,
+    primaryKey: true
+  },
+  collaboratorId: {
+    type: DataTypes.UUID,
+    allowNull: false,
+    field: 'collaborator_id'
+  },
+  schoolName: {
+    type: DataTypes.STRING(180),
+    allowNull: false,
+    field: 'school_name'
+  },
+  programName: {
+    type: DataTypes.STRING(160),
+    allowNull: false,
+    defaultValue: 'School Volunteering Program',
+    field: 'program_name'
+  },
+  meetingTitle: {
+    type: DataTypes.STRING(200),
+    allowNull: false,
+    field: 'meeting_title'
+  },
+  meetingDate: {
+    type: DataTypes.DATEONLY,
+    allowNull: false,
+    field: 'meeting_date'
+  },
+  attendeesCount: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+    defaultValue: 0,
+    field: 'attendees_count'
+  },
+  summary: {
+    type: DataTypes.TEXT,
+    allowNull: false
+  },
+  keyOutcomes: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+    field: 'key_outcomes'
+  },
+  challenges: {
+    type: DataTypes.TEXT,
+    allowNull: true
+  },
+  nextSteps: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+    field: 'next_steps'
+  },
+  attachmentName: {
+    type: DataTypes.STRING(255),
+    allowNull: true,
+    field: 'attachment_name'
+  },
+  attachmentStorageKey: {
+    type: DataTypes.STRING(255),
+    allowNull: true,
+    field: 'attachment_storage_key'
+  },
+  attachmentContentType: {
+    type: DataTypes.STRING(120),
+    allowNull: true,
+    field: 'attachment_content_type'
+  },
+  attachmentSize: {
+    type: DataTypes.INTEGER,
+    allowNull: true,
+    field: 'attachment_size'
+  },
+  status: {
+    type: DataTypes.STRING(20),
+    allowNull: false,
+    defaultValue: 'Submitted' // 'Submitted' | 'Reviewed' | 'Follow-up'
+  },
+  adminFeedback: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+    field: 'admin_feedback'
+  },
+  reviewedById: {
+    type: DataTypes.UUID,
+    allowNull: true,
+    field: 'reviewed_by_id'
+  },
+  reviewedAt: {
+    type: DataTypes.DATE,
+    allowNull: true,
+    field: 'reviewed_at'
+  }
+}, {
+  ...programTimestamps,
+  tableName: 'school_meeting_reports',
+  indexes: [
+    { fields: ['collaborator_id', 'meeting_date'] },
+    { fields: ['school_name', 'status'] }
+  ]
+});
+
 // --- Associations ---
 User.hasMany(Submission, { foreignKey: 'scholarId', as: 'submissions' });
 Submission.belongsTo(User, { foreignKey: 'scholarId', as: 'scholar' });
@@ -1249,10 +1354,14 @@ LiveSessionParticipant.belongsTo(LiveSession, { foreignKey: 'sessionId', as: 'se
 User.hasMany(LiveSessionParticipant, { foreignKey: 'scholarId', as: 'liveParticipations', onDelete: 'CASCADE', hooks: true });
 LiveSessionParticipant.belongsTo(User, { foreignKey: 'scholarId', as: 'scholar' });
 
+User.hasMany(SchoolMeetingReport, { foreignKey: 'collaboratorId', as: 'schoolMeetingReports', onDelete: 'CASCADE', hooks: true });
+SchoolMeetingReport.belongsTo(User, { foreignKey: 'collaboratorId', as: 'collaborator' });
+SchoolMeetingReport.belongsTo(User, { foreignKey: 'reviewedById', as: 'reviewedBy' });
+
 export default {
   User, Lesson, Submission, Message, Attendance, Announcement, Notification, Cohort,
   ProgramReport, ProgramAcademicResult, ProgramAcademicModule, ProgramModuleTemplate,
   ProgramFriendlyWeek, ProgramMentorship, ProgramAssistance, ProgramSupportRequest, ProgramAttachment,
   MentorshipSession, MentorshipMaterial, MentorshipAttendance, MentorshipSubmission,
-  LiveSession, LiveSessionParticipant
+  LiveSession, LiveSessionParticipant, SchoolMeetingReport
 };

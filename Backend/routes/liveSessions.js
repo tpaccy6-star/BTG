@@ -146,7 +146,9 @@ router.get('/scholars', async (req, res) => {
     const cohortIdParam = req.query.cohortId ? Number(req.query.cohortId) : null;
 
     const where = { role: 'scholar' };
-    if (cohortIdParam && Number.isInteger(cohortIdParam)) {
+    if (req.user.role === 'mentor') {
+      where.assignedMentorId = req.user.id;
+    } else if (cohortIdParam && Number.isInteger(cohortIdParam)) {
       where.cohortId = cohortIdParam;
     }
 
@@ -157,7 +159,9 @@ router.get('/scholars', async (req, res) => {
         include: [{ model: Cohort, as: 'cohort', attributes: ['id', 'name'], required: false }],
         order: [['name', 'ASC']]
       }),
-      Cohort.findAll({ attributes: ['id', 'name'], order: [['name', 'ASC']] })
+      req.user.role === 'mentor'
+        ? Promise.resolve([])
+        : Cohort.findAll({ attributes: ['id', 'name'], order: [['name', 'ASC']] })
     ]);
 
     let list = scholars.map((s) => ({
@@ -219,7 +223,7 @@ router.post('/', async (req, res) => {
       ? [...new Set(scholarIds.filter((id) => typeof id === 'string' && id.trim()))]
       : [];
 
-    if (!finalScholarIds.length && cohortId) {
+    if (!finalScholarIds.length && cohortId && req.user.role !== 'mentor') {
       const cohortMembers = await User.findAll({
         where: { cohortId: Number(cohortId), role: 'scholar' },
         attributes: ['id']
@@ -228,7 +232,11 @@ router.post('/', async (req, res) => {
     }
 
     if (!finalScholarIds.length) {
-      return res.status(422).json({ error: 'Select at least one scholar (or cohort) to invite.' });
+      return res.status(422).json({
+        error: req.user.role === 'mentor'
+          ? 'Select at least one of your assigned mentees to invite.'
+          : 'Select at least one scholar (or cohort) to invite.'
+      });
     }
     if (cleanType === 'ONE_ON_ONE' && finalScholarIds.length > 1) {
       return res.status(422).json({ error: 'A 1-on-1 live class can only have one invited scholar.' });
@@ -243,13 +251,22 @@ router.post('/', async (req, res) => {
       parsedScheduledAt = d;
     }
 
+    const scholarQueryWhere = {
+      id: { [Op.in]: finalScholarIds },
+      role: 'scholar'
+    };
+    if (req.user.role === 'mentor') {
+      scholarQueryWhere.assignedMentorId = req.user.id;
+    }
+
     const validScholars = await User.findAll({
-      where: {
-        id: { [Op.in]: finalScholarIds },
-        role: 'scholar'
-      },
+      where: scholarQueryWhere,
       attributes: ['id', 'name', 'email']
     });
+
+    if (req.user.role === 'mentor' && validScholars.length !== finalScholarIds.length) {
+      return res.status(403).json({ error: 'Mentors can only invite their assigned mentee(s).' });
+    }
 
     if (!validScholars.length) {
       return res.status(404).json({ error: 'No valid scholar accounts found for invitation.' });

@@ -22,6 +22,7 @@ import {
   MentorshipSession
 } from '../models.js';
 import mentorshipSessionsRouter from './mentorshipSessions.js';
+import { ensureWeeklyFriendlyWeekPairings } from '../services/friendlyWeekScheduler.js';
 import {
   buildSubjectSummary,
   computeAggregate,
@@ -75,6 +76,20 @@ function classifyAssistanceCategory(supportType = '') {
 }
 
 router.use(authenticateToken);
+router.use((req, res, next) => {
+  if (
+    req.user?.role === 'mentor' &&
+    (req.path.startsWith('/academic-results') ||
+      req.path.startsWith('/academic-templates') ||
+      req.path.startsWith('/friendly-weeks'))
+  ) {
+    return res.status(403).json({
+      detail: 'Mentors do not have access to Academic Results or Friendly Weeks.',
+      error: 'Mentors do not have access to Academic Results or Friendly Weeks.'
+    });
+  }
+  return next();
+});
 router.use('/mentorship-sessions', mentorshipSessionsRouter);
 
 function isStaff(user) {
@@ -1440,6 +1455,14 @@ function computeCohortCycleStats(members, historyCounts) {
 
 router.get('/friendly-weeks', asyncRoute(async (req, res) => {
   if (!isStaff(req.user) && !isScholarRole(req.user)) return fail(res, 403, 'Access denied.');
+  // Automatically ensure the current week's pairings exist (Confirmed, no manual confirm needed)
+  await ensureWeeklyFriendlyWeekPairings();
+  // Auto-confirm any legacy Pending pairings so nothing requires manual confirmation
+  await ProgramFriendlyWeek.update(
+    { status: 'Confirmed' },
+    { where: { status: 'Pending' } }
+  ).catch(() => {});
+
   const where = isStaff(req.user) ? {} : {
     [Op.or]: [{ beneficiaryOneId: req.user.id }, { beneficiaryTwoId: req.user.id }],
     status: { [Op.in]: ['Pending', 'Confirmed'] }
@@ -1454,7 +1477,7 @@ router.get('/friendly-weeks', asyncRoute(async (req, res) => {
 
 router.post('/friendly-weeks', asyncRoute(async (req, res) => {
   if (!requireStaff(req, res)) return;
-  const { beneficiary_one_id: oneId, beneficiary_two_id: twoId, week_start: weekStart, notes, status = 'Pending' } = req.body || {};
+  const { beneficiary_one_id: oneId, beneficiary_two_id: twoId, week_start: weekStart, notes, status = 'Confirmed' } = req.body || {};
   if (!validUuid(oneId) || !validUuid(twoId) || oneId === twoId || !validDate(weekStart) ||
       !optionalText(notes, 5000) || !['Pending', 'Confirmed', 'Cancelled'].includes(status)) {
     return fail(res, 422, 'Enter valid Friendly Week pairing details.');
@@ -1646,7 +1669,7 @@ router.post('/friendly-weeks/ai-generate', asyncRoute(async (req, res) => {
 
 router.post('/friendly-weeks/bulk-create', asyncRoute(async (req, res) => {
   if (!requireStaff(req, res)) return;
-  const { pairings, status = 'Pending' } = req.body || {};
+  const { pairings, status = 'Confirmed' } = req.body || {};
   if (!Array.isArray(pairings) || !pairings.length || pairings.length > 100 ||
       !['Pending', 'Confirmed', 'Cancelled'].includes(status) ||
       pairings.some((pair) => !validUuid(pair.beneficiary_one_id) ||
@@ -2295,8 +2318,12 @@ router.post('/ai/cohort-mission', asyncRoute(async (req, res) => {
 // Expose the BTG user directory as the participant list for staff workflows.
 router.get('/beneficiaries', asyncRoute(async (req, res) => {
   if (!requireStaff(req, res)) return;
+  const where = { role: 'scholar' };
+  if (req.user.role === 'mentor') {
+    where.assignedMentorId = req.user.id;
+  }
   const people = await User.findAll({
-    where: { role: 'scholar' },
+    where,
     attributes: ['id', 'name', 'email', 'role', 'cohortId', 'university', 'yearLevel'],
     order: [['name', 'ASC']]
   });

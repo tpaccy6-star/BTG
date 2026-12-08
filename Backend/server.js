@@ -31,6 +31,7 @@ import { seedAcademicTemplatesAndSample } from './utils/academicSeed.js';
 import { startMentorshipReminderScheduler } from './utils/mentorshipMailer.js';
 import { attachLiveClassroomSocket } from './sockets/liveClassroom.js';
 import { startLiveSessionScheduler } from './services/liveSessionScheduler.js';
+import { startFriendlyWeekScheduler } from './services/friendlyWeekScheduler.js';
 
 import { authenticateToken } from './middleware/auth.js';
 import authRoutes from './routes/auth.js';
@@ -44,6 +45,7 @@ import adminRoutes from './routes/admin.js';
 import rosterRoutes from './routes/roster.js';
 import programSuiteRoutes from './routes/programSuite.js';
 import liveSessionRoutes from './routes/liveSessions.js';
+import collaboratorReportsRoutes from './routes/collaboratorReports.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'generation_rise_super_secret_key_2026';
 const PORT = process.env.PORT || 5000;
@@ -122,6 +124,7 @@ app.use('/api/admin', adminRoutes);
 app.use('/api/roster', rosterRoutes);
 app.use('/api/program', programSuiteRoutes);
 app.use('/api/live-sessions', liveSessionRoutes);
+app.use('/api/collaborator-reports', collaboratorReportsRoutes);
 
 // Attach Live Classroom Socket.IO signaling & presence handlers
 attachLiveClassroomSocket(io, JWT_SECRET);
@@ -166,7 +169,12 @@ const findChatContacts = async (user) => {
   const where = account.role === 'teacher'
     ? {
         id: { [Op.ne]: account.id },
-        role: { [Op.in]: ['scholar', 'beneficiary', 'admin'] }
+        role: { [Op.in]: ['scholar', 'mentor', 'collaborator', 'admin'] }
+      }
+    : account.role === 'collaborator'
+    ? {
+        id: { [Op.ne]: account.id },
+        role: { [Op.in]: communicationStaffRoles }
       }
     : account.role === 'mentor'
     ? { [Op.and]: [
@@ -196,7 +204,8 @@ const findChatContacts = async (user) => {
 
 const canDirectMessage = (sender, recipient) => (
   sender.id !== recipient.id && (
-    (sender.role === 'teacher' && ['scholar', 'beneficiary', 'admin'].includes(recipient.role)) ||
+    (sender.role === 'teacher' && ['scholar', 'beneficiary', 'mentor', 'collaborator', 'admin'].includes(recipient.role)) ||
+    (sender.role === 'collaborator' && communicationStaffRoles.includes(recipient.role)) ||
     (sender.role === 'mentor' && (
       (['scholar', 'beneficiary'].includes(recipient.role) && recipient.assignedMentorId === sender.id) ||
       communicationStaffRoles.includes(recipient.role)
@@ -223,7 +232,7 @@ app.get('/api/chat/cohorts', authenticateToken, async (req, res) => {
     const account = await User.findByPk(req.user.id, { attributes: ['id', 'role', 'cohortId'] });
     if (!account) return res.status(404).json({ error: 'User not found.' });
 
-    if (account.role === 'mentor') {
+    if (account.role === 'mentor' || account.role === 'collaborator') {
       return res.json([]);
     }
 
@@ -271,7 +280,7 @@ app.get('/api/chat/history', authenticateToken, async (req, res) => {
           { senderId: { [Op.in]: contactIds }, recipientId: req.user.id }
         ]
       : [];
-    if (req.user.role !== 'mentor' && req.user.role !== 'teacher') {
+    if (req.user.role !== 'mentor' && req.user.role !== 'teacher' && req.user.role !== 'collaborator') {
       historyConditions.push({ recipientId: 'group-all' });
     }
     if (req.user.role === 'teacher' || req.user.role === 'admin') {
@@ -370,12 +379,21 @@ io.on('connection', (socket) => {
 
       if (recipientId === 'group-all') {
         if (user.role === 'mentor') {
-          return respond({ error: 'Mentors can message staff and their assigned scholars only.' });
+          return respond({ error: 'Mentors can communicate with their assigned mentee(s) and staff only.' });
+        }
+        if (user.role === 'collaborator') {
+          return respond({ error: 'Collaborators can communicate with program staff only.' });
         }
         if (user.role === 'teacher') {
-          return respond({ error: 'Teachers can message cohorts, individual scholars, or administrators only.' });
+          return respond({ error: 'Teachers can message cohorts, individual scholars, mentors, collaborators, or administrators only.' });
         }
       } else if (isCohortChannel) {
+        if (user.role === 'mentor') {
+          return respond({ error: 'Mentors can communicate with their assigned mentee(s) and staff only.' });
+        }
+        if (user.role === 'collaborator') {
+          return respond({ error: 'Collaborators can communicate with program staff only.' });
+        }
         const cohortId = Number(recipientId.replace('cohort-', ''));
         if (!Number.isInteger(cohortId) || cohortId < 1) {
           return respond({ error: 'Choose a valid cohort.' });
@@ -398,7 +416,11 @@ io.on('connection', (socket) => {
         const sender = await User.findByPk(user.id);
         const canMessage = sender && recipient && canDirectMessage(sender, recipient);
         if (!canMessage) {
-          return respond({ error: 'You cannot message this contact.' });
+          return respond({
+            error: sender?.role === 'mentor'
+              ? 'Mentors can communicate with their assigned mentee(s) and staff only.'
+              : 'You cannot message this contact.'
+          });
         }
       }
 
@@ -419,7 +441,8 @@ io.on('connection', (socket) => {
           if (
             connectedSocket.id !== socket.id &&
             connectedSocket.data.user.role !== 'mentor' &&
-            connectedSocket.data.user.role !== 'teacher'
+            connectedSocket.data.user.role !== 'teacher' &&
+            connectedSocket.data.user.role !== 'collaborator'
           ) {
             connectedSocket.emit('newMessage', msg);
           }
@@ -562,8 +585,28 @@ const initApp = async () => {
         }
       }
 
+      if (sequelize.getDialect() === 'postgres') {
+        await sequelize
+          .query(`ALTER TYPE "enum_Users_role" ADD VALUE IF NOT EXISTS 'collaborator';`)
+          .catch(() => {});
+      }
+
       await sequelize.sync();
       await seedAcademicTemplatesAndSample();
+      // Ensure a demo school collaborator account exists for volunteering school meeting reports
+      const existingCollab = await User.findOne({ where: { email: 'collaborator@generationrise.org' } });
+      if (!existingCollab) {
+        await User.create({
+          email: 'collaborator@generationrise.org',
+          passwordHash: bcrypt.hashSync('password123', 10),
+          role: 'collaborator',
+          name: 'Aline Mukamana',
+          initials: 'AM',
+          university: 'Lycee de Kigali',
+          yearLevel: 'School Program Collaborator',
+          phone: '+250 788 412 900'
+        }).catch(() => {});
+      }
       console.log('Database schemas verified.');
     }
 
@@ -577,6 +620,7 @@ const initApp = async () => {
 
     startMentorshipReminderScheduler();
     startLiveSessionScheduler();
+    startFriendlyWeekScheduler();
 
     server.listen(PORT, () => {
       console.log(`Generation Rise Backend running on http://localhost:${PORT}`);

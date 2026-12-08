@@ -31,11 +31,12 @@ export default function Header({
     cohorts: 'Cohorts',
     curriculum: 'Curriculum',
     announcements: 'Announcements',
-    users: 'User directory',
-    settings: 'System settings',
+    users: 'Users management',
+    settings: 'Settings & system',
     'academic-results': 'Academic results',
     'friendly-weeks': 'Friendly Weeks',
     mentorship: 'Mentorship',
+    'school-reports': 'School reports',
     assistance: userRole === 'teacher' ? 'Allowance' : 'Support & assistance',
   })[currentView] || roleName;
 

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Bell, CheckCheck, Trash2, Megaphone, ShieldAlert, MessageCircle, Info, ExternalLink, Video } from 'lucide-react';
+import { Bell, CheckCheck, Trash2, Megaphone, ShieldAlert, MessageCircle, Info, ExternalLink, Video, Building2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { getSocketClient } from '../utils/socketClient';
 
@@ -128,6 +128,9 @@ export default function NotificationBell({ setCurrentView, isDarkMode }) {
 
     if (item.type === 'live_session' || item.link?.startsWith('#/live/')) {
       window.location.hash = item.link || '#/mentorship';
+    } else if ((item.type === 'school_report' || item.link === '#/school-reports') && setCurrentView) {
+      setCurrentView('school-reports');
+      window.location.hash = '#/school-reports';
     } else if (item.type === 'mentorship' && setCurrentView) {
       setCurrentView('mentorship');
       window.location.hash = item.link || '#/mentorship';
@@ -149,6 +152,8 @@ export default function NotificationBell({ setCurrentView, isDarkMode }) {
     switch (type) {
       case 'live_session':
         return <Video size={14} className="text-rose-500 dark:text-yellow-400" />;
+      case 'school_report':
+        return <Building2 size={14} className="text-teal-600 dark:text-teal-400" />;
       case 'announcement':
         return <Megaphone size={14} className="text-blue-600 dark:text-yellow-400" />;
       case 'message':

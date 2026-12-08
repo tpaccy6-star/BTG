@@ -79,6 +79,7 @@ export default function TeacherMentorshipSection({
   onJoinLiveSession
 }) {
   const isScholar = userRole === 'scholar' || userRole === 'beneficiary';
+  const isMentor = userRole === 'mentor';
   const canManage = ['teacher', 'admin', 'mentor'].includes(userRole);
 
   const [sessions, setSessions] = useState([]);
@@ -110,7 +111,7 @@ export default function TeacherMentorshipSection({
 
       if (canManage) {
         const [cohortList, scholarList] = await Promise.all([
-          request('/api/cohorts').catch(() => []),
+          isMentor ? Promise.resolve([]) : request('/api/cohorts').catch(() => []),
           request('/api/program/beneficiaries').catch(() => [])
         ]);
         setCohorts(Array.isArray(cohortList) ? cohortList : []);
@@ -121,7 +122,7 @@ export default function TeacherMentorshipSection({
     } finally {
       setLoading(false);
     }
-  }, [canManage, onError, request]);
+  }, [canManage, isMentor, onError, request]);
 
   useEffect(() => {
     loadAll();
@@ -882,66 +883,84 @@ export default function TeacherMentorshipSection({
             )}
           </div>
 
-          {/* Cohort Checkboxes (Multi-select + Select All) */}
+          {/* Cohort Checkboxes (Teacher/Admin) & Assigned Mentees / Scholars Selection */}
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-200">
-                  Select Cohorts *
-                </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Check one, multiple, or all cohorts to include in this mentorship plan.
-                </p>
-              </div>
-              <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer text-xs font-bold text-blue-900 dark:text-yellow-400">
-                <input
-                  type="checkbox"
-                  checked={allCohortsSelected}
-                  onChange={(e) => toggleAllCohorts(e.target.checked)}
-                  className="rounded border-slate-300 text-blue-900 focus:ring-blue-500"
-                />
-                <span>Select All Cohorts ({cohorts.length})</span>
-              </label>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-              {cohorts.map((cohort) => {
-                const checked = form.cohort_ids.includes(Number(cohort.id));
-                const count = allScholars.filter((s) => Number(s.cohort_id) === Number(cohort.id)).length;
-                return (
-                  <label
-                    key={cohort.id}
-                    className={`flex items-center gap-2.5 p-3 rounded-xl border cursor-pointer transition-all ${
-                      checked
-                        ? 'border-blue-900 bg-blue-50 dark:border-yellow-400 dark:bg-blue-950/40'
-                        : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-blue-300'
-                    }`}
-                  >
+            {!isMentor ? (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                      Select Cohorts *
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Check one, multiple, or all cohorts to include in this mentorship plan.
+                    </p>
+                  </div>
+                  <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer text-xs font-bold text-blue-900 dark:text-yellow-400">
                     <input
                       type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleCohort(cohort.id)}
+                      checked={allCohortsSelected}
+                      onChange={(e) => toggleAllCohorts(e.target.checked)}
                       className="rounded border-slate-300 text-blue-900 focus:ring-blue-500"
                     />
-                    <div className="min-w-0">
-                      <span className="block text-xs font-bold text-slate-800 dark:text-white truncate">
-                        {cohort.name}
-                      </span>
-                      <span className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                        {count} registered scholar{count === 1 ? '' : 's'}
-                      </span>
-                    </div>
+                    <span>Select All Cohorts ({cohorts.length})</span>
                   </label>
-                );
-              })}
-            </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {cohorts.map((cohort) => {
+                    const checked = form.cohort_ids.includes(Number(cohort.id));
+                    const count = allScholars.filter((s) => Number(s.cohort_id) === Number(cohort.id)).length;
+                    return (
+                      <label
+                        key={cohort.id}
+                        className={`flex items-center gap-2.5 p-3 rounded-xl border cursor-pointer transition-all ${
+                          checked
+                            ? 'border-blue-900 bg-blue-50 dark:border-yellow-400 dark:bg-blue-950/40'
+                            : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-blue-300'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleCohort(cohort.id)}
+                          className="rounded border-slate-300 text-blue-900 focus:ring-blue-500"
+                        />
+                        <div className="min-w-0">
+                          <span className="block text-xs font-bold text-slate-800 dark:text-white truncate">
+                            {cohort.name}
+                          </span>
+                          <span className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                            {count} registered scholar{count === 1 ? '' : 's'}
+                          </span>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              </>
+            ) : (
+              <div>
+                <p className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                  Select Assigned Mentee(s) *
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Mentors can only schedule sessions with their assigned mentee(s).
+                </p>
+                {cohortFilteredScholars.length === 0 && (
+                  <p className="mt-2 rounded-xl border border-dashed border-slate-200 dark:border-slate-700 p-3 text-xs text-slate-500">
+                    No mentees are assigned to your account yet. Contact staff if you need mentee assignments updated.
+                  </p>
+                )}
+              </div>
+            )}
 
             {/* Individual Scholars Selection (for attendance & online automatic email reminders) */}
             {cohortFilteredScholars.length > 0 && (
-              <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 space-y-2">
+              <div className={`${isMentor ? '' : 'pt-3 border-t border-slate-200/80 dark:border-slate-800'} space-y-2`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                    Selected Scholars ({form.scholar_ids.length} of {cohortFilteredScholars.length})
+                    {isMentor ? 'Selected Mentees' : 'Selected Scholars'} ({form.scholar_ids.length} of {cohortFilteredScholars.length})
                     {form.delivery_mode === 'online' && (
                       <span className="ml-2 text-indigo-700 dark:text-indigo-300">
                         · Email reminders will be sent automatically to these scholars

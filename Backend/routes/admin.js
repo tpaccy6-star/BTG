@@ -4,6 +4,7 @@ import path from 'path';
 import sequelize from '../database.js';
 import models, { Lesson, Announcement } from '../models.js';
 import { authenticateToken } from '../middleware/auth.js';
+import { getEmailConfigStatus, sendTestEmail } from '../utils/mentorshipMailer.js';
 
 const router = express.Router();
 const backupsDir = path.join(path.resolve(), 'backups');
@@ -166,6 +167,35 @@ router.delete('/announcements/:id', authenticateToken, async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to delete announcement.' });
+  }
+});
+
+// 21. Email Configuration Status (Admin Only)
+router.get('/email-status', authenticateToken, (req, res) => {
+  if (req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Access denied. Administrator privileges required.' });
+  }
+  res.json(getEmailConfigStatus());
+});
+
+// 22. Send Test Class Announcement Email (Admin Only)
+router.post('/email-test', authenticateToken, async (req, res) => {
+  if (req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Access denied. Administrator privileges required.' });
+  }
+  const toEmail = String(req.body?.to || req.user.email || '').trim();
+  if (!toEmail || !toEmail.includes('@')) {
+    return res.status(400).json({ error: 'Provide a valid recipient email address.' });
+  }
+  try {
+    const result = await sendTestEmail(toEmail);
+    if (!result.ok) {
+      return res.status(400).json({ error: result.error, ...result });
+    }
+    res.json({ success: true, ...result });
+  } catch (err) {
+    console.error('Test email failed:', err);
+    res.status(500).json({ error: err.message || 'SMTP verification or delivery failed.' });
   }
 });
 
