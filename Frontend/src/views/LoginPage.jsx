@@ -5,6 +5,7 @@ import {
   Eye, EyeOff, Sun, Moon
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import InstallAppButton from '../components/InstallAppButton';
 
 export default function LoginPage({ onLoginSuccess, isDarkMode = false, setIsDarkMode }) {
   const [email, setEmail] = useState('');
@@ -136,17 +137,20 @@ export default function LoginPage({ onLoginSuccess, isDarkMode = false, setIsDar
       isDarkMode ? 'dark bg-[#111a28] text-slate-100' : 'bg-[#f7f7f7] text-[#232323]'
     }`}>
       
-      {setIsDarkMode && (
-        <button
-          type="button"
-          onClick={() => setIsDarkMode(!isDarkMode)}
-          aria-label={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-          title={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-          className="rise-link-pill fixed top-4 right-4 z-30 !p-2.5 !rounded-full shadow-md"
-        >
-          {isDarkMode ? <Sun size={16} /> : <Moon size={16} />}
-        </button>
-      )}
+      <div className="fixed top-4 right-4 z-30 flex items-center gap-2">
+        <InstallAppButton isDarkMode={isDarkMode} className="!rounded-full shadow-md !py-2 !px-3.5" />
+        {setIsDarkMode && (
+          <button
+            type="button"
+            onClick={() => setIsDarkMode(!isDarkMode)}
+            aria-label={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            title={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            className="rise-link-pill !p-2.5 !rounded-full shadow-md"
+          >
+            {isDarkMode ? <Sun size={16} /> : <Moon size={16} />}
+          </button>
+        )}
+      </div>
 
       {/* Decorative background glow circles */}
       <div className="absolute top-[-20%] left-[-20%] w-[600px] h-[600px] bg-blue-900/10 rounded-full blur-[150px] pointer-events-none"></div>

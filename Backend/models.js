@@ -64,6 +64,15 @@ export const User = sequelize.define('User', {
   assignedMentorId: {
     type: DataTypes.UUID,
     allowNull: true
+  },
+  lastSeenAt: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  chatPrivacyJson: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+    defaultValue: '{"readReceipts":true,"lastSeen":true}'
   }
 });
 
@@ -156,6 +165,10 @@ export const Message = sequelize.define('Message', {
     defaultValue: DataTypes.UUIDV4,
     primaryKey: true
   },
+  clientMessageId: {
+    type: DataTypes.STRING(80),
+    allowNull: true
+  },
   senderId: {
     type: DataTypes.STRING,
     allowNull: false
@@ -166,16 +179,297 @@ export const Message = sequelize.define('Message', {
   },
   recipientId: {
     type: DataTypes.STRING,
-    allowNull: false // e.g. 'mentor-all', or specific scholar ID
+    allowNull: false // User UUID, 'cohort-<id>', 'group-all', or 'announcements-readonly'
   },
   content: {
     type: DataTypes.TEXT,
     allowNull: false
   },
+  messageType: {
+    type: DataTypes.STRING(24),
+    allowNull: false,
+    defaultValue: 'text' // 'text' | 'image' | 'document' | 'voice' | 'system'
+  },
+  replyToId: {
+    type: DataTypes.UUID,
+    allowNull: true
+  },
+  replySnapshotJson: {
+    type: DataTypes.TEXT,
+    allowNull: true
+  },
+  attachmentsJson: {
+    type: DataTypes.TEXT,
+    allowNull: true
+  },
+  linkPreviewJson: {
+    type: DataTypes.TEXT,
+    allowNull: true
+  },
+  reactionsJson: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+    defaultValue: '{}'
+  },
+  editedAt: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  deletedForAll: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false
+  },
+  deletedByModerator: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false
+  },
+  moderatorReason: {
+    type: DataTypes.STRING(255),
+    allowNull: true
+  },
+  deletedForUserIdsJson: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+    defaultValue: '[]'
+  },
+  forwarded: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false
+  },
+  starredByUserIdsJson: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+    defaultValue: '[]'
+  },
+  pinnedAt: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  pinnedById: {
+    type: DataTypes.UUID,
+    allowNull: true
+  },
+  deliveredToJson: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+    defaultValue: '[]'
+  },
+  readByJson: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+    defaultValue: '[]'
+  },
   timestamp: {
     type: DataTypes.DATE,
     defaultValue: DataTypes.NOW
   }
+});
+
+// --- Chat Conversation Preferences (Pin, Mute, Archive, Unread, Clear, Block, Drafts, Sound) ---
+export const ChatPreference = sequelize.define('ChatPreference', {
+  id: {
+    type: DataTypes.UUID,
+    defaultValue: DataTypes.UUIDV4,
+    primaryKey: true
+  },
+  userId: {
+    type: DataTypes.UUID,
+    allowNull: false,
+    field: 'user_id'
+  },
+  conversationId: {
+    type: DataTypes.STRING(120),
+    allowNull: false,
+    field: 'conversation_id'
+  },
+  isPinned: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false,
+    field: 'is_pinned'
+  },
+  pinnedAt: {
+    type: DataTypes.DATE,
+    allowNull: true,
+    field: 'pinned_at'
+  },
+  mutedUntil: {
+    type: DataTypes.DATE,
+    allowNull: true,
+    field: 'muted_until'
+  },
+  isArchived: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false,
+    field: 'is_archived'
+  },
+  markedUnread: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false,
+    field: 'marked_unread'
+  },
+  clearedAt: {
+    type: DataTypes.DATE,
+    allowNull: true,
+    field: 'cleared_at'
+  },
+  isBlocked: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false,
+    field: 'is_blocked'
+  },
+  soundOverride: {
+    type: DataTypes.STRING(20),
+    allowNull: false,
+    defaultValue: 'default', // 'default' | 'on' | 'off'
+    field: 'sound_override'
+  },
+  draftText: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+    field: 'draft_text'
+  }
+}, {
+  tableName: 'chat_preferences',
+  underscored: true,
+  indexes: [{ unique: true, fields: ['user_id', 'conversation_id'] }]
+});
+
+// --- Chat Reports & Safeguarding Alerts ---
+export const ChatReport = sequelize.define('ChatReport', {
+  id: {
+    type: DataTypes.UUID,
+    defaultValue: DataTypes.UUIDV4,
+    primaryKey: true
+  },
+  messageId: {
+    type: DataTypes.UUID,
+    allowNull: true,
+    field: 'message_id'
+  },
+  conversationId: {
+    type: DataTypes.STRING(120),
+    allowNull: true,
+    field: 'conversation_id'
+  },
+  reporterId: {
+    type: DataTypes.UUID,
+    allowNull: true,
+    field: 'reporter_id'
+  },
+  reportedUserId: {
+    type: DataTypes.UUID,
+    allowNull: true,
+    field: 'reported_user_id'
+  },
+  reason: {
+    type: DataTypes.STRING(40),
+    allowNull: false,
+    defaultValue: 'other' // 'harassment' | 'inappropriate' | 'spam' | 'safeguarding' | 'other'
+  },
+  notes: {
+    type: DataTypes.TEXT,
+    allowNull: true
+  },
+  messageExcerpt: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+    field: 'message_excerpt'
+  },
+  status: {
+    type: DataTypes.STRING(24),
+    allowNull: false,
+    defaultValue: 'open' // 'open' | 'reviewed' | 'dismissed'
+  },
+  reviewedById: {
+    type: DataTypes.UUID,
+    allowNull: true,
+    field: 'reviewed_by_id'
+  }
+}, {
+  tableName: 'chat_reports',
+  underscored: true
+});
+
+// --- Chat Audit Log (Edits, Deletions, Moderator Actions, Reports, Slow Mode) ---
+export const ChatAuditLog = sequelize.define('ChatAuditLog', {
+  id: {
+    type: DataTypes.UUID,
+    defaultValue: DataTypes.UUIDV4,
+    primaryKey: true
+  },
+  actorId: {
+    type: DataTypes.UUID,
+    allowNull: true,
+    field: 'actor_id'
+  },
+  actorName: {
+    type: DataTypes.STRING(150),
+    allowNull: true,
+    field: 'actor_name'
+  },
+  actorRole: {
+    type: DataTypes.STRING(40),
+    allowNull: true,
+    field: 'actor_role'
+  },
+  action: {
+    type: DataTypes.STRING(40),
+    allowNull: false
+  },
+  messageId: {
+    type: DataTypes.UUID,
+    allowNull: true,
+    field: 'message_id'
+  },
+  conversationId: {
+    type: DataTypes.STRING(120),
+    allowNull: true,
+    field: 'conversation_id'
+  },
+  detailsJson: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+    field: 'details_json'
+  }
+}, {
+  tableName: 'chat_audit_logs',
+  underscored: true
+});
+
+// --- Chat Channel Settings (Slow Mode & Read-Only Announcement Channels) ---
+export const ChatChannelSetting = sequelize.define('ChatChannelSetting', {
+  channelId: {
+    type: DataTypes.STRING(120),
+    primaryKey: true,
+    field: 'channel_id'
+  },
+  slowModeSeconds: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+    defaultValue: 0,
+    field: 'slow_mode_seconds'
+  },
+  readOnly: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false,
+    field: 'read_only'
+  },
+  updatedById: {
+    type: DataTypes.UUID,
+    allowNull: true,
+    field: 'updated_by_id'
+  }
+}, {
+  tableName: 'chat_channel_settings',
+  underscored: true
 });
 
 // --- Attendance Model ---
@@ -1363,5 +1657,6 @@ export default {
   ProgramReport, ProgramAcademicResult, ProgramAcademicModule, ProgramModuleTemplate,
   ProgramFriendlyWeek, ProgramMentorship, ProgramAssistance, ProgramSupportRequest, ProgramAttachment,
   MentorshipSession, MentorshipMaterial, MentorshipAttendance, MentorshipSubmission,
-  LiveSession, LiveSessionParticipant, SchoolMeetingReport
+  LiveSession, LiveSessionParticipant, SchoolMeetingReport,
+  ChatPreference, ChatReport, ChatAuditLog, ChatChannelSetting
 };

@@ -329,11 +329,13 @@ function publicMentorship(record) {
 
 function publicSupportRequest(record) {
   const reqItem = plain(record);
+  const role = reqItem.beneficiary?.role || 'scholar';
   return {
     id: reqItem.id,
     beneficiary_id: reqItem.beneficiaryId,
-    beneficiary_name: reqItem.beneficiary?.name || 'Scholar',
+    beneficiary_name: reqItem.beneficiary?.name || (role === 'teacher' ? 'Teacher' : 'Scholar'),
     beneficiary_email: reqItem.beneficiary?.email || '',
+    beneficiary_role: role,
     beneficiary_university: reqItem.beneficiary?.university || 'University of Rwanda',
     category: reqItem.category || 'General Support',
     situation: reqItem.situation,
@@ -352,11 +354,13 @@ function publicSupportRequest(record) {
 
 function publicAssistance(record) {
   const assistance = plain(record);
+  const role = assistance.beneficiary?.role || 'scholar';
   return {
     id: assistance.id,
     beneficiary_id: assistance.beneficiaryId,
-    beneficiary_name: assistance.beneficiary?.name || 'Scholar',
+    beneficiary_name: assistance.beneficiary?.name || (role === 'teacher' ? 'Teacher' : 'Scholar'),
     beneficiary_email: assistance.beneficiary?.email,
+    beneficiary_role: role,
     beneficiary_university: assistance.beneficiary?.university || 'University of Rwanda',
     support_type: assistance.supportType,
     amount: assistance.amount,
@@ -397,6 +401,11 @@ async function notifyStaff(title, message, link, type) {
 async function findScholar(id) {
   if (!validUuid(id)) return null;
   return User.findOne({ where: { id, role: 'scholar' } });
+}
+
+async function findAllowanceRecipient(id) {
+  if (!validUuid(id)) return null;
+  return User.findOne({ where: { id, role: { [Op.in]: ['scholar', 'beneficiary', 'teacher'] } } });
 }
 
 function includeAttachments() {
@@ -497,8 +506,11 @@ function requireScholar(req, res) {
 // Dashboard summary
 router.get('/dashboard', asyncRoute(async (req, res) => {
   const staff = isStaff(req.user);
+  const isTeacher = req.user.role === 'teacher';
   if (!staff && !isScholarRole(req.user)) return fail(res, 403, 'Access denied.');
   const userFilter = staff ? {} : { beneficiaryId: req.user.id };
+  // Teachers only see their own respective allowance disbursements and inquiries
+  const allowanceFilter = staff && !isTeacher ? {} : { beneficiaryId: req.user.id };
   const weekFilter = staff
     ? { status: { [Op.ne]: 'Cancelled' } }
     : {
@@ -525,12 +537,12 @@ router.get('/dashboard', asyncRoute(async (req, res) => {
     ProgramMentorship.count({ where: userFilter }),
     MentorshipSession.count(),
     ProgramAssistance.findAll({
-      where: userFilter,
-      include: [{ model: User, as: 'beneficiary', attributes: ['id', 'name', 'university'] }],
+      where: allowanceFilter,
+      include: [{ model: User, as: 'beneficiary', attributes: ['id', 'name', 'university', 'role'] }],
       order: [['supportDate', 'DESC'], ['createdAt', 'DESC']]
     }),
-    ProgramSupportRequest.count({ where: userFilter }),
-    ProgramSupportRequest.count({ where: { ...userFilter, status: 'Pending' } }),
+    ProgramSupportRequest.count({ where: allowanceFilter }),
+    ProgramSupportRequest.count({ where: { ...allowanceFilter, status: 'Pending' } }),
     staff
       ? ProgramAcademicResult.findAll({ attributes: ['averageScore', 'score', 'maxScore', 'status'] })
       : ProgramAcademicResult.findAll({
@@ -554,8 +566,8 @@ router.get('/dashboard', asyncRoute(async (req, res) => {
       limit: 5
     }),
     ProgramSupportRequest.findAll({
-      where: userFilter,
-      include: [{ model: User, as: 'beneficiary', attributes: ['id', 'name'] }],
+      where: allowanceFilter,
+      include: [{ model: User, as: 'beneficiary', attributes: ['id', 'name', 'role'] }],
       order: [['createdAt', 'DESC']],
       limit: 5
     }),
@@ -1799,16 +1811,17 @@ router.patch('/mentorship/:mentorshipId', asyncRoute(async (req, res) => {
   res.json(publicMentorship(updated));
 }));
 
-// Support and financial assistance (Read-only for scholars, full CRUD for Admin)
+// Support and financial assistance (Personal read-only for scholars & teachers; oversight for Admin/CEO)
 router.get('/financial-assistance', asyncRoute(async (req, res) => {
   const isScholar = req.user.role === 'scholar' || req.user.role === 'beneficiary';
-  const isStaff = ['admin', 'staff', 'teacher', 'mentor', 'ceo'].includes(req.user.role);
-  if (!isScholar && !isStaff) return fail(res, 403, 'Access denied.');
+  const isTeacher = req.user.role === 'teacher';
+  const isOversight = ['admin', 'staff', 'mentor', 'ceo'].includes(req.user.role);
+  if (!isScholar && !isTeacher && !isOversight) return fail(res, 403, 'Access denied.');
 
-  const where = isScholar ? { beneficiaryId: req.user.id } : {};
+  const where = isScholar || isTeacher ? { beneficiaryId: req.user.id } : {};
   const records = await ProgramAssistance.findAll({
     where,
-    include: [{ model: User, as: 'beneficiary', attributes: ['id', 'name', 'email', 'university'] }],
+    include: [{ model: User, as: 'beneficiary', attributes: ['id', 'name', 'email', 'university', 'role'] }],
     order: [['supportDate', 'DESC'], ['createdAt', 'DESC']]
   });
   res.json(records.map(publicAssistance));
@@ -1816,10 +1829,11 @@ router.get('/financial-assistance', asyncRoute(async (req, res) => {
 
 router.get('/financial-assistance/summary', asyncRoute(async (req, res) => {
   const isScholar = req.user.role === 'scholar' || req.user.role === 'beneficiary';
-  const isStaff = ['admin', 'staff', 'teacher', 'mentor', 'ceo'].includes(req.user.role);
-  if (!isScholar && !isStaff) return fail(res, 403, 'Access denied.');
+  const isTeacher = req.user.role === 'teacher';
+  const isOversight = ['admin', 'staff', 'mentor', 'ceo'].includes(req.user.role);
+  if (!isScholar && !isTeacher && !isOversight) return fail(res, 403, 'Access denied.');
 
-  const where = isScholar ? { beneficiaryId: req.user.id } : {};
+  const where = isScholar || isTeacher ? { beneficiaryId: req.user.id } : {};
   const records = await ProgramAssistance.findAll({
     where,
     attributes: ['currency', 'amount', 'supportType', 'disbursementMethod', 'status']
@@ -1852,10 +1866,10 @@ router.get('/financial-assistance/summary', asyncRoute(async (req, res) => {
   });
 }));
 
-// Admin CRUD: Create Disbursement (Strictly admin/staff only, read-only for scholars)
+// Admin CRUD: Create Disbursement (Strictly admin/staff only; supports scholars and teachers)
 router.post('/financial-assistance', asyncRoute(async (req, res) => {
-  if (req.user.role !== 'admin' && !staffRoles.has(req.user.role)) {
-    return fail(res, 403, 'Access denied. Stipend records are read-only for scholars and managed exclusively by administrators.');
+  if (!['admin', 'staff'].includes(req.user.role)) {
+    return fail(res, 403, 'Access denied. Disbursement records are managed exclusively by administrators.');
   }
   const {
     beneficiary_id: beneficiaryId,
@@ -1874,26 +1888,29 @@ router.post('/financial-assistance', asyncRoute(async (req, res) => {
   const numericAmount = amount === '' || amount == null ? 0 : Number(amount);
   const finalCurrency = String(currency).trim().toUpperCase();
 
-  // Support Bulk Disbursement to ALL scholars
-  if (beneficiaryId === 'ALL') {
+  // Support Bulk Disbursement to ALL scholars or ALL_TEACHERS
+  if (beneficiaryId === 'ALL' || beneficiaryId === 'ALL_TEACHERS') {
     if (!validText(supportType, 2, 100) ||
         !Number.isFinite(numericAmount) || numericAmount < 0 ||
         !/^[A-Z]{3}$/.test(finalCurrency) || !validDate(supportDate) || !optionalText(details, 5000)) {
       return fail(res, 422, 'Enter valid disbursement and support details.');
     }
-    const allScholars = await User.findAll({ where: { role: 'scholar' } });
-    if (!allScholars.length) return fail(res, 404, 'No active scholars found to disburse to.');
+    const targetRole = beneficiaryId === 'ALL_TEACHERS' ? 'teacher' : 'scholar';
+    const recipients = await User.findAll({ where: { role: targetRole } });
+    if (!recipients.length) {
+      return fail(res, 404, targetRole === 'teacher' ? 'No active teachers found to disburse to.' : 'No active scholars found to disburse to.');
+    }
 
     const createdList = [];
-    for (const sc of allScholars) {
+    for (const person of recipients) {
       const rec = await ProgramAssistance.create({
-        beneficiaryId: sc.id,
+        beneficiaryId: person.id,
         supportType: supportType.trim(),
         amount: numericAmount,
         currency: finalCurrency,
         supportDate,
         disbursementMethod: String(disbursementMethod || 'MTN Mobile Money').trim(),
-        recipientAccount: String(recipientAccount || sc.email || '').trim(),
+        recipientAccount: String(recipientAccount || person.email || '').trim(),
         referenceNumber: String(referenceNumber || `BULK-${Date.now().toString().slice(-6)}`).trim(),
         disbursedBy: String(disbursedBy || 'Generation Rise Foundation').trim(),
         details: details?.trim() || null,
@@ -1903,15 +1920,15 @@ router.post('/financial-assistance', asyncRoute(async (req, res) => {
       });
       createdList.push(rec);
       await notifyUser(
-        sc.id,
-        'Financial Support Recorded',
+        person.id,
+        targetRole === 'teacher' ? 'Teacher Allowance Recorded' : 'Financial Support Recorded',
         `A disbursement of ${numericAmount.toLocaleString()} ${finalCurrency} via ${rec.disbursementMethod} was recorded by Generation Rise Foundation.`,
         'assistance',
-        'support'
+        targetRole === 'teacher' ? 'allowance' : 'support'
       );
     }
     return res.status(201).json(publicAssistance(await ProgramAssistance.findByPk(createdList[0].id, {
-      include: [{ model: User, as: 'beneficiary', attributes: ['id', 'name', 'email', 'university'] }]
+      include: [{ model: User, as: 'beneficiary', attributes: ['id', 'name', 'email', 'university', 'role'] }]
     })));
   }
 
@@ -1921,8 +1938,8 @@ router.post('/financial-assistance', asyncRoute(async (req, res) => {
     return fail(res, 422, 'Enter valid disbursement and support details.');
   }
 
-  const scholar = await findScholar(beneficiaryId);
-  if (!scholar) return fail(res, 404, 'Scholar account not found.');
+  const recipient = await findAllowanceRecipient(beneficiaryId);
+  if (!recipient) return fail(res, 404, 'Recipient account not found.');
 
   const record = await ProgramAssistance.create({
     beneficiaryId,
@@ -1940,22 +1957,23 @@ router.post('/financial-assistance', asyncRoute(async (req, res) => {
     confirmedAt: new Date()
   });
 
+  const isTeacherRecipient = recipient.role === 'teacher';
   await notifyUser(
     beneficiaryId,
-    'Financial Support Recorded',
+    isTeacherRecipient ? 'Teacher Allowance Recorded' : 'Financial Support Recorded',
     `A disbursement of ${numericAmount.toLocaleString()} ${finalCurrency} via ${record.disbursementMethod} was recorded by Generation Rise Foundation.`,
-    'programs',
-    'support'
+    'assistance',
+    isTeacherRecipient ? 'allowance' : 'support'
   );
 
   res.status(201).json(publicAssistance(await ProgramAssistance.findByPk(record.id, {
-    include: [{ model: User, as: 'beneficiary', attributes: ['id', 'name', 'email', 'university'] }]
+    include: [{ model: User, as: 'beneficiary', attributes: ['id', 'name', 'email', 'university', 'role'] }]
   })));
 }));
 
 // Admin CRUD: Update Disbursement
 router.patch('/financial-assistance/:id', asyncRoute(async (req, res) => {
-  if (req.user.role !== 'admin' && !staffRoles.has(req.user.role)) {
+  if (!['admin', 'staff'].includes(req.user.role)) {
     return fail(res, 403, 'Access denied. Only administrators can update disbursement records.');
   }
   const record = await ProgramAssistance.findByPk(req.params.id);
@@ -1989,7 +2007,7 @@ router.patch('/financial-assistance/:id', asyncRoute(async (req, res) => {
   await record.update(updates);
 
   const updated = await ProgramAssistance.findByPk(record.id, {
-    include: [{ model: User, as: 'beneficiary', attributes: ['id', 'name', 'email', 'university'] }]
+    include: [{ model: User, as: 'beneficiary', attributes: ['id', 'name', 'email', 'university', 'role'] }]
   });
   res.json(publicAssistance(updated));
 }));
@@ -2005,25 +2023,29 @@ router.delete('/financial-assistance/:id', asyncRoute(async (req, res) => {
   res.json({ success: true, message: 'Disbursement record deleted successfully.' });
 }));
 
-// Scholar Support Requests ("Ask Support" modal with optional attachment)
+// Support & Allowance Requests (Personal for scholars & teachers; oversight for Admin/CEO)
 router.get('/support-requests', asyncRoute(async (req, res) => {
   const scholar = isScholarRole(req.user);
-  const staff = isStaff(req.user);
-  if (!scholar && !staff) return fail(res, 403, 'Access denied.');
+  const teacher = req.user.role === 'teacher';
+  const oversight = ['admin', 'staff', 'mentor', 'ceo'].includes(req.user.role);
+  if (!scholar && !teacher && !oversight) return fail(res, 403, 'Access denied.');
 
-  const where = scholar ? { beneficiaryId: req.user.id } : {};
+  const where = scholar || teacher ? { beneficiaryId: req.user.id } : {};
   const items = await ProgramSupportRequest.findAll({
     where,
-    include: [{ model: User, as: 'beneficiary', attributes: ['id', 'name', 'email', 'university'] }],
+    include: [{ model: User, as: 'beneficiary', attributes: ['id', 'name', 'email', 'university', 'role'] }],
     order: [['createdAt', 'DESC']]
   });
   res.json(items.map(publicSupportRequest));
 }));
 
 router.post('/support-requests', upload.single('attachment'), asyncRoute(async (req, res) => {
-  if (!requireScholar(req, res)) return;
+  const isTeacher = req.user.role === 'teacher';
+  if (!isScholarRole(req.user) && !isTeacher) {
+    return fail(res, 403, 'Only scholars and teachers can submit support or allowance requests.');
+  }
   const {
-    category = 'General Support',
+    category = isTeacher ? 'Teaching Allowance' : 'General Support',
     situation = '',
     problem = ''
   } = req.body || {};
@@ -2068,12 +2090,12 @@ router.post('/support-requests', upload.single('attachment'), asyncRoute(async (
     });
 
     const fullRecord = await ProgramSupportRequest.findByPk(created.id, {
-      include: [{ model: User, as: 'beneficiary', attributes: ['id', 'name', 'email', 'university'] }]
+      include: [{ model: User, as: 'beneficiary', attributes: ['id', 'name', 'email', 'university', 'role'] }]
     });
 
     await notifyStaff(
-      'New Scholar Support Request',
-      `${fullRecord.beneficiary?.name || 'A scholar'} requested support (${fullRecord.category}).`,
+      isTeacher ? 'New Teacher Allowance Request' : 'New Scholar Support Request',
+      `${fullRecord.beneficiary?.name || (isTeacher ? 'A teacher' : 'A scholar')} submitted a request (${fullRecord.category}).`,
       'assistance',
       'support'
     );
@@ -2090,7 +2112,8 @@ router.post('/support-requests', upload.single('attachment'), asyncRoute(async (
 router.get('/support-requests/:requestId/attachment', asyncRoute(async (req, res) => {
   const item = await ProgramSupportRequest.findByPk(req.params.requestId);
   if (!item || !item.attachmentStorageKey) return fail(res, 404, 'Attachment not found.');
-  if (!isStaff(req.user) && item.beneficiaryId !== req.user.id) {
+  const canInspectAny = ['admin', 'staff', 'ceo'].includes(req.user.role);
+  if (!canInspectAny && item.beneficiaryId !== req.user.id) {
     return fail(res, 404, 'Attachment not found.');
   }
   const location = path.join(attachmentDirectory, path.basename(item.attachmentStorageKey));
@@ -2103,7 +2126,9 @@ router.get('/support-requests/:requestId/attachment', asyncRoute(async (req, res
 }));
 
 router.patch('/support-requests/:requestId', asyncRoute(async (req, res) => {
-  if (!requireStaff(req, res)) return;
+  if (!['admin', 'staff'].includes(req.user.role)) {
+    return fail(res, 403, 'Only administrators can update request status.');
+  }
   const { status, staff_notes: staffNotes } = req.body || {};
   if (status !== undefined && !['Pending', 'In Review', 'Resolved', 'Declined'].includes(status)) {
     return fail(res, 422, 'Enter a valid support request status.');
@@ -2111,23 +2136,26 @@ router.patch('/support-requests/:requestId', asyncRoute(async (req, res) => {
   if (!optionalText(staffNotes, 5000)) {
     return fail(res, 422, 'Staff notes are too long.');
   }
-  const item = await ProgramSupportRequest.findByPk(req.params.requestId);
+  const item = await ProgramSupportRequest.findByPk(req.params.requestId, {
+    include: [{ model: User, as: 'beneficiary', attributes: ['id', 'role'] }]
+  });
   if (!item) return fail(res, 404, 'Support request not found.');
   const updates = {};
   if (status !== undefined) updates.status = status;
   if (staffNotes !== undefined) updates.staffNotes = staffNotes?.trim() || null;
   await item.update(updates);
 
+  const isTeacherReq = item.beneficiary?.role === 'teacher';
   await notifyUser(
     item.beneficiaryId,
-    'Support Request Updated',
-    `Your support request (${item.category}) status is now ${item.status}.`,
+    isTeacherReq ? 'Allowance Request Updated' : 'Support Request Updated',
+    `Your ${isTeacherReq ? 'allowance' : 'support'} request (${item.category}) status is now ${item.status}.`,
     'assistance',
-    'support'
+    isTeacherReq ? 'allowance' : 'support'
   );
 
   const reloaded = await ProgramSupportRequest.findByPk(item.id, {
-    include: [{ model: User, as: 'beneficiary', attributes: ['id', 'name', 'email', 'university'] }]
+    include: [{ model: User, as: 'beneficiary', attributes: ['id', 'name', 'email', 'university', 'role'] }]
   });
   res.json(publicSupportRequest(reloaded));
 }));

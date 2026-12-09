@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import AcademicResultsSection from '../components/AcademicResultsSection';
 import ScholarAssistanceSection from '../components/ScholarAssistanceSection';
+import TeacherAllowanceSection from '../components/TeacherAllowanceSection';
 import TeacherMentorshipSection from '../components/TeacherMentorshipSection';
 import { exportAssistancePdf } from '../utils/pdfExports';
 import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
@@ -152,6 +153,9 @@ export default function ProgramWorkspace({
   const [records, setRecords] = useState([]);
   const [supportRequests, setSupportRequests] = useState([]);
   const [scholars, setScholars] = useState([]);
+  const [teachers, setTeachers] = useState([]);
+  const [assistanceAudience, setAssistanceAudience] = useState('all'); // 'all' | 'scholar' | 'teacher'
+  const [recipientType, setRecipientType] = useState('scholar'); // 'scholar' | 'teacher'
   const [cohorts, setCohorts] = useState([]);
   const [cohortCycleReport, setCohortCycleReport] = useState([]);
   const [form, setForm] = useState(() => ({ ...emptyForms.assistance }));
@@ -204,7 +208,7 @@ export default function ProgramWorkspace({
         setSupportRequests([]);
       }
 
-      if (canViewOversight && ['friendly-weeks', 'assistance', 'academic-results'].includes(activeView)) {
+      if (canViewOversight && !isTeacher && ['friendly-weeks', 'assistance', 'academic-results'].includes(activeView)) {
         try {
           const res = await request('/api/program/beneficiaries');
           if (Array.isArray(res) && res.length > 0) {
@@ -214,11 +218,26 @@ export default function ProgramWorkspace({
             setScholars(Array.isArray(users) ? users.filter((u) => u.role === 'scholar') : []);
           }
         } catch {
-          const users = await request('/api/users');
-          setScholars(Array.isArray(users) ? users.filter((u) => u.role === 'scholar') : []);
+          try {
+            const users = await request('/api/users');
+            setScholars(Array.isArray(users) ? users.filter((u) => u.role === 'scholar') : []);
+          } catch {
+            setScholars([]);
+          }
+        }
+        if (activeView === 'assistance' && ['admin', 'ceo'].includes(userRole)) {
+          try {
+            const users = await request('/api/users');
+            setTeachers(Array.isArray(users) ? users.filter((u) => u.role === 'teacher') : []);
+          } catch {
+            setTeachers([]);
+          }
+        } else {
+          setTeachers([]);
         }
       } else {
         setScholars([]);
+        setTeachers([]);
       }
 
       if (isStaff && activeView === 'friendly-weeks') {
@@ -236,7 +255,7 @@ export default function ProgramWorkspace({
     } finally {
       setIsLoading(false);
     }
-  }, [activeView, isStaff, canViewOversight, request, loadSupportRequests]);
+  }, [activeView, isStaff, isTeacher, userRole, canViewOversight, request, loadSupportRequests]);
 
   useEffect(() => {
     setForm({ ...(emptyForms[activeView] || {}) });
@@ -274,7 +293,9 @@ export default function ProgramWorkspace({
       if (activeView === 'assistance') {
         payload.amount = payload.amount === '' ? 0 : Number(payload.amount);
         if (isScholar) delete payload.beneficiary_id;
-        if (isStaff && !payload.beneficiary_id) payload.beneficiary_id = scholars[0]?.id;
+        if (isStaff && !payload.beneficiary_id) {
+          payload.beneficiary_id = recipientType === 'teacher' ? teachers[0]?.id : scholars[0]?.id;
+        }
       }
       await request(endpoints[activeView], {
         method: 'POST',
@@ -371,7 +392,7 @@ export default function ProgramWorkspace({
 
   const title = useMemo(() => {
     if (activeView === 'assistance' && isTeacher) {
-      return ['Allowance', 'Track scholar allowances, living stipends, and educational disbursements across campuses.'];
+      return ['My Allowance', 'View your personal teaching allowance disbursements, payment references, and allowance inquiries.'];
     }
     if (activeView === 'courses' && isTeacher) {
       return ['Courses', 'Plan online and face-to-face courses across cohorts, upload materials, track attendance, and give assignment feedback.'];
@@ -404,9 +425,6 @@ export default function ProgramWorkspace({
             <h1 className="text-xl font-black tracking-tight text-slate-900 dark:text-white sm:text-3xl">{title[0]}</h1>
             <p className="hidden sm:block mt-2 max-w-2xl text-sm leading-relaxed text-slate-500 dark:text-slate-400">{title[1]}</p>
           </div>
-          <span className="hidden sm:inline-flex max-w-full rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-blue-900 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-200">
-            {isScholar ? 'Rise Her Scholar Workspace' : 'Generation Rise Foundation Workspace'}
-          </span>
         </div>
       </div>
 
@@ -475,6 +493,23 @@ export default function ProgramWorkspace({
         />
       ) : activeView === 'assistance' && isScholar ? (
         <ScholarAssistanceSection
+          records={records}
+          supportRequests={supportRequests}
+          isLoading={isLoading}
+          request={request}
+          onReloadSupportRequests={loadSupportRequests}
+          onNotice={(message) => {
+            setError('');
+            setNotice(message);
+          }}
+          onError={(message) => {
+            setNotice('');
+            setError(message);
+          }}
+        />
+      ) : activeView === 'assistance' && isTeacher ? (
+        <TeacherAllowanceSection
+          currentUser={currentUser}
           records={records}
           supportRequests={supportRequests}
           isLoading={isLoading}
@@ -584,24 +619,82 @@ export default function ProgramWorkspace({
                   <div className="sm:col-span-2"><Field label="Activity notes (optional)"><textarea rows={3} className={inputClass} value={form.notes} onChange={(event) => setField('notes', event.target.value)} /></Field></div>
                 </>}
                 {activeView === 'assistance' && isStaff && <>
-                  <ScholarSelect name="beneficiary_id" label="Scholar (University of Rwanda)" value={form.beneficiary_id} scholars={scholars} allowAll onChange={setField} />
-                  <Field label="Support Category / Purpose">
+                  <div className="sm:col-span-2 flex flex-wrap items-center gap-2 pb-1">
+                    <span className="text-xs font-bold text-slate-600 dark:text-slate-300 mr-1">Recipient Type:</span>
+                    {[
+                      { id: 'scholar', label: 'Scholar / Student Support', defaultType: 'Transport Fees' },
+                      { id: 'teacher', label: 'Teacher Allowance', defaultType: 'Teaching Allowance' }
+                    ].map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setRecipientType(opt.id);
+                          setField('beneficiary_id', '');
+                          setField('support_type', opt.defaultType);
+                        }}
+                        className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                          recipientType === opt.id
+                            ? 'bg-blue-900 text-white dark:bg-yellow-400 dark:text-slate-950'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                  {recipientType === 'teacher' ? (
+                    <Field label="Teacher Recipient">
+                      <select
+                        className={inputClass}
+                        value={form.beneficiary_id || ''}
+                        onChange={(event) => setField('beneficiary_id', event.target.value)}
+                      >
+                        <option value="">Select a teacher</option>
+                        <option value="ALL_TEACHERS">All Teachers (Bulk Allowance)</option>
+                        {teachers.map((person) => (
+                          <option key={person.id} value={person.id}>
+                            {person.name} ({person.email})
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                  ) : (
+                    <ScholarSelect name="beneficiary_id" label="Scholar (University of Rwanda)" value={form.beneficiary_id} scholars={scholars} allowAll onChange={setField} />
+                  )}
+                  <Field label={recipientType === 'teacher' ? 'Allowance Category / Purpose' : 'Support Category / Purpose'}>
                     <input
                       required
                       type="text"
                       className={inputClass}
                       list="support-category-suggestions"
-                      placeholder="Choose or type (Transport Fees, Accommodation, Monthly Stipend, Computer, Special Treatment...)"
+                      placeholder={
+                        recipientType === 'teacher'
+                          ? 'Choose or type (Teaching Allowance, Transport Allowance, Facilitator Stipend...)'
+                          : 'Choose or type (Transport Fees, Accommodation, Monthly Stipend, Computer, Special Treatment...)'
+                      }
                       value={form.support_type}
                       onChange={(event) => setField('support_type', event.target.value)}
                     />
                     <datalist id="support-category-suggestions">
-                      <option value="Transport Fees" />
-                      <option value="Accommodation" />
-                      <option value="Monthly Stipend" />
-                      <option value="Computer / Laptop" />
-                      <option value="Special Treatment" />
-                      <option value="Emergency / Other Support" />
+                      {recipientType === 'teacher' ? (
+                        <>
+                          <option value="Teaching Allowance" />
+                          <option value="Transport Allowance" />
+                          <option value="Facilitator Stipend" />
+                          <option value="Teaching Materials" />
+                          <option value="Special Allowance" />
+                        </>
+                      ) : (
+                        <>
+                          <option value="Transport Fees" />
+                          <option value="Accommodation" />
+                          <option value="Monthly Stipend" />
+                          <option value="Computer / Laptop" />
+                          <option value="Special Treatment" />
+                          <option value="Emergency / Other Support" />
+                        </>
+                      )}
                     </datalist>
                   </Field>
                   <Field label="Amount (RWF)"><input required type="number" min="0" step="any" className={inputClass} placeholder="e.g. 60000" value={form.amount} onChange={(event) => setField('amount', event.target.value)} /></Field>
@@ -749,18 +842,47 @@ export default function ProgramWorkspace({
                 </RecordCard>
               ))}
 
-              {activeView === 'assistance' && !isScholar && (
+              {activeView === 'assistance' && !isScholar && !isTeacher && (() => {
+                const visibleRecords = records.filter((rec) => {
+                  const role = rec.beneficiary_role === 'teacher' ? 'teacher' : 'scholar';
+                  return assistanceAudience === 'all' || role === assistanceAudience;
+                });
+                const scholarCount = records.filter((r) => r.beneficiary_role !== 'teacher').length;
+                const teacherCount = records.filter((r) => r.beneficiary_role === 'teacher').length;
+                return (
                 <div className="space-y-4">
+                  {/* Audience Filter Tabs for Admin / CEO */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      { id: 'all', label: `All (${records.length})` },
+                      { id: 'scholar', label: `Scholars (${scholarCount})` },
+                      { id: 'teacher', label: `Teachers (${teacherCount})` }
+                    ].map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setAssistanceAudience(tab.id)}
+                        className={`rounded-xl px-3 py-1.5 text-xs font-bold transition tabular-nums ${
+                          assistanceAudience === tab.id
+                            ? 'bg-blue-900 text-white dark:bg-yellow-400 dark:text-slate-950'
+                            : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-blue-300'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+
                   <div className="grid grid-cols-3 gap-2.5 mb-2">
                     <div className="p-3 rounded-xl bg-gradient-to-br from-blue-900 to-blue-950 text-white shadow-sm border border-blue-800">
                       <p className="text-[10px] font-bold uppercase tracking-wider text-blue-200 truncate">
                         Total Disbursed
                       </p>
                       <p className="text-base sm:text-lg font-black mt-0.5 text-yellow-400 tabular-nums truncate">
-                        {records.reduce((sum, r) => sum + (Number(r.amount) || 0), 0).toLocaleString()} RWF
+                        {visibleRecords.reduce((sum, r) => sum + (Number(r.amount) || 0), 0).toLocaleString()} RWF
                       </p>
                       <p className="hidden sm:block text-[10px] text-blue-200 mt-0.5">
-                        {records.length} records
+                        {visibleRecords.length} records
                       </p>
                     </div>
 
@@ -775,25 +897,34 @@ export default function ProgramWorkspace({
                     </div>
 
                     <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">Institution</p>
-                      <p className="text-base sm:text-lg font-black mt-0.5 text-blue-900 dark:text-yellow-400 truncate">UR</p>
-                      <p className="hidden sm:block text-[10px] text-slate-500 mt-0.5 truncate">University of Rwanda</p>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">Breakdown</p>
+                      <p className="text-base sm:text-lg font-black mt-0.5 text-blue-900 dark:text-yellow-400 truncate tabular-nums">
+                        {scholarCount}S · {teacherCount}T
+                      </p>
+                      <p className="hidden sm:block text-[10px] text-slate-500 mt-0.5 truncate">Scholars &amp; Teachers</p>
                     </div>
                   </div>
 
-                  {records.map((record) => (
+                  {visibleRecords.map((record) => (
                     <div key={record.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 transition hover:shadow-md">
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div>
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="text-base font-black text-slate-900 dark:text-white">{record.support_type}</span>
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                              record.beneficiary_role === 'teacher'
+                                ? 'bg-orange-50 text-orange-700 border border-orange-200 dark:bg-orange-950/40 dark:text-orange-300 dark:border-orange-800'
+                                : 'bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800'
+                            }`}>
+                              {record.beneficiary_role === 'teacher' ? 'Teacher Allowance' : 'Scholar'}
+                            </span>
                             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-900 dark:bg-blue-950 dark:text-yellow-400 border border-blue-200 dark:border-blue-800">
                               {record.disbursement_method || 'MTN Mobile Money'}
                             </span>
                           </div>
                           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                            Beneficiary: <strong className="text-slate-700 dark:text-slate-200">{record.beneficiary_name}</strong>
-                            {record.beneficiary_university && ` · ${record.beneficiary_university}`}
+                            Recipient: <strong className="text-slate-700 dark:text-slate-200">{record.beneficiary_name}</strong>
+                            {record.beneficiary_university && record.beneficiary_role !== 'teacher' && ` · ${record.beneficiary_university}`}
                             {` · Disbursed on ${record.support_date}`}
                           </p>
                         </div>
@@ -811,7 +942,7 @@ export default function ProgramWorkspace({
                       <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-slate-50 dark:bg-slate-950/40 p-3 rounded-xl border border-slate-150 dark:border-slate-800 text-xs">
                         <div>
                           <span className="text-[10px] font-bold uppercase text-slate-400 block">Recipient Account / MoMo</span>
-                          <span className="font-semibold text-slate-700 dark:text-slate-200">{record.recipient_account || 'Registered Scholar MoMo'}</span>
+                          <span className="font-semibold text-slate-700 dark:text-slate-200">{record.recipient_account || 'Registered Account'}</span>
                         </div>
                         <div>
                           <span className="text-[10px] font-bold uppercase text-slate-400 block">Transaction Reference</span>
@@ -870,7 +1001,8 @@ export default function ProgramWorkspace({
                     </div>
                   ))}
                 </div>
-              )}
+                );
+              })()}
             </div>
           )}
         </div>

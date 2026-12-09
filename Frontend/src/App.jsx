@@ -494,7 +494,7 @@ export default function App() {
   };
 
   return (
-    <div className={`rise-app flex h-screen font-sans overflow-hidden transition-colors duration-200 ${
+    <div className={`rise-app flex h-[100dvh] font-sans overflow-hidden transition-colors duration-200 ${
       isDarkMode ? 'dark' : ''
     }`}>
       <LiveClassAlertListener
@@ -518,7 +518,7 @@ export default function App() {
       />
 
       {/* Main Container Area */}
-      <main className="flex-1 flex flex-col h-screen min-w-0 relative">
+      <main className="flex-1 flex flex-col h-[100dvh] min-w-0 relative overflow-hidden">
         <Header 
           currentUser={currentUser}
           userRole={userRole}
@@ -532,10 +532,16 @@ export default function App() {
           setIsDarkMode={setIsDarkMode}
         />
         
-        {/* Scrollable Workspace */}
-        <div className="flex-1 overflow-y-auto flex flex-col">
-          <div className="flex-1 p-4 sm:p-6 lg:p-8 pb-24 lg:pb-8">
-            <div className="w-full max-w-[1440px] mx-auto h-full">
+        {/* Scrollable Workspace (locked edge-to-edge on chat view to prevent double scrollbars) */}
+        <div className={`flex-1 min-h-0 flex flex-col ${currentView === 'chat' ? 'overflow-hidden' : 'overflow-y-auto'}`}>
+          <div
+            className={
+              currentView === 'chat'
+                ? 'flex-1 min-h-0 p-0 sm:p-3 lg:p-5 pb-16 lg:pb-5 flex flex-col'
+                : 'flex-1 p-4 sm:p-6 lg:p-8 pb-24 lg:pb-8'
+            }
+          >
+            <div className={`w-full max-w-[1440px] mx-auto ${currentView === 'chat' ? 'flex-1 min-h-0 flex flex-col' : 'h-full'}`}>
               <AnimatePresence mode="wait">
                 {currentView === 'dashboard' && (userRole === 'scholar' || userRole === 'beneficiary') && (
                   <ScholarDashboard
@@ -576,7 +582,13 @@ export default function App() {
                   <ScholarsView currentUser={currentUser} setCurrentView={setCurrentView} lessons={lessons} key="scholars" />
                 )}
                 {currentView === 'chat' && (
-                  <DirectMessagesView currentUser={currentUser} userRole={userRole} key="chat" />
+                  <DirectMessagesView
+                    currentUser={currentUser}
+                    userRole={userRole}
+                    isDarkMode={isDarkMode}
+                    setIsDarkMode={setIsDarkMode}
+                    key="chat"
+                  />
                 )}
                 {currentView === 'profile' && (
                   <ProfileView currentUser={currentUser} onLogout={handleLogout} onUpdateUser={refreshUserSession} key="profile" />

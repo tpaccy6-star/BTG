@@ -155,6 +155,16 @@ function getCategoryMeta(item) {
       actionLabel: 'View broadcasts'
     };
   }
+  if (type === 'allowance') {
+    return {
+      key: 'support',
+      label: 'My Allowance',
+      icon: Wallet,
+      iconClass: 'text-amber-600 dark:text-amber-400',
+      avatarBg: 'bg-amber-50 dark:bg-amber-500/15',
+      actionLabel: 'View my allowance'
+    };
+  }
   if (type === 'support' || link.includes('assistance')) {
     return {
       key: 'support',

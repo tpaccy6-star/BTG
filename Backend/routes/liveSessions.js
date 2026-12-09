@@ -10,7 +10,7 @@ import {
   User
 } from '../models.js';
 import { authenticateToken } from '../middleware/auth.js';
-import { sendEmailToRecipients } from '../utils/mentorshipMailer.js';
+import { renderRiseHerEmail, sendEmailToRecipients } from '../utils/mentorshipMailer.js';
 import {
   clearLiveRoom,
   getLiveIO,
@@ -248,6 +248,9 @@ router.post('/', async (req, res) => {
       if (Number.isNaN(d.valueOf())) {
         return res.status(422).json({ error: 'Enter a valid scheduled date and time.' });
       }
+      if (d.getTime() < Date.now() - 60_000) {
+        return res.status(422).json({ error: 'Cannot schedule a live session in the past. Please choose a future date and time.' });
+      }
       parsedScheduledAt = d;
     }
 
@@ -323,32 +326,40 @@ router.post('/', async (req, res) => {
       })
     );
 
-    // Send invite emails asynchronously (using Rise Her mailer, linking directly to #/live/<id>)
-    const appOrigin = process.env.FRONTEND_URL || process.env.RENDER_EXTERNAL_URL || '';
-    const roomLink = appOrigin ? `${appOrigin.replace(/\/$/, '')}/#/live/${session.id}` : `#/live/${session.id}`;
+    // Send invite emails asynchronously (using branded Rise Her email template)
+    const appOrigin = process.env.FRONTEND_URL || process.env.RENDER_EXTERNAL_URL || 'http://localhost:5173';
+    const roomLink = `${appOrigin.replace(/\/$/, '')}/#/live/${session.id}`;
+    const isMentorInvite = req.user.role === 'mentor';
+    const formatLabel = cleanType === 'ONE_ON_ONE' ? '1-on-1 Live Session' : 'Group Live Classroom';
     sendEmailToRecipients({
       recipients: validScholars,
       subject: `Rise Her Live Classroom Invitation: ${cleanTitle}`,
       text:
-        `Hello,\n\n` +
+        `{{RECIPIENT_GREETING}}\n\n` +
         `${req.user.name} has invited you to a Rise Her Live Classroom session.\n\n` +
-        `Class: ${cleanTitle}\n` +
+        `Session: ${cleanTitle}\n` +
         (serialized.topic ? `Topic: ${serialized.topic}\n` : '') +
-        `Format: ${cleanType === 'ONE_ON_ONE' ? '1-on-1 Session' : 'Group Classroom'}\n` +
+        `Format: ${formatLabel}\n` +
         `When: ${whenText}\n` +
         `Join Link: ${roomLink}\n\n` +
-        `— Generation Rise Foundation · Rise Her Portal`,
-      html:
-        `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#1e293b;">` +
-        `<h2 style="color:#1a365f;">Rise Her Live Classroom Invitation</h2>` +
-        `<p><strong>${req.user.name}</strong> has invited you to a live classroom session.</p>` +
-        `<p><strong>Class:</strong> ${cleanTitle}<br/>` +
-        (serialized.topic ? `<strong>Topic:</strong> ${serialized.topic}<br/>` : '') +
-        `<strong>Format:</strong> ${cleanType === 'ONE_ON_ONE' ? '1-on-1 Session' : 'Group Classroom'}<br/>` +
-        `<strong>When:</strong> ${whenText}</p>` +
-        `<p><a href="${roomLink}" style="display:inline-block;padding:10px 18px;background:#1a365f;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold;">Open Live Classroom</a></p>` +
-        `<p style="color:#64748b;font-size:12px;">Generation Rise Foundation · Rise Her Portal</p>` +
-        `</div>`
+        `— Rise Her · Generation Rise Foundation`,
+      html: renderRiseHerEmail({
+        tone: isMentorInvite ? 'mentorship' : 'course',
+        preheader: `${req.user.name} invited you to "${cleanTitle}" (${whenText}).`,
+        badge: isMentorInvite ? 'Online Mentorship' : 'Live Classroom',
+        heading: cleanTitle,
+        intro: `${req.user.name} has invited you to join a Rise Her Live Classroom session.`,
+        details: [
+          { label: isMentorInvite ? 'Mentor' : 'Host', value: req.user.name },
+          { label: 'Format', value: formatLabel },
+          { label: 'When', value: whenText }
+        ],
+        bodyTitle: 'Session Topic',
+        body: serialized.topic || '',
+        ctaLabel: 'Open Live Classroom',
+        ctaUrl: roomLink,
+        note: 'Click the button above when the session begins to enter the live room.'
+      })
     }).catch((err) => console.error('Live classroom invite email failed:', err));
 
     res.status(201).json({ session: serialized });

@@ -301,7 +301,7 @@ export default function TeacherDashboard({ currentUser, setCurrentView, onJoinLi
             </h1>
             <p className="text-xs sm:text-sm text-blue-100/80 max-w-2xl font-medium leading-relaxed">
               {loading
-                ? 'Syncing live cohorts, courses, scholar allowances, and partner school reports…'
+                ? 'Syncing live cohorts, courses, your personal allowance, and partner school reports…'
                 : `Monitoring ${totalScholars} scholar${totalScholars === 1 ? '' : 's'} across ${cohortList.length} cohort${cohortList.length === 1 ? '' : 's'} · ${upcomingSessions.length} upcoming course${upcomingSessions.length === 1 ? '' : 's'}${pendingSubmissions.length > 0 ? ` · ${pendingSubmissions.length} submission${pendingSubmissions.length === 1 ? '' : 's'} awaiting feedback` : ''}.`}
             </p>
           </div>
@@ -446,7 +446,7 @@ export default function TeacherDashboard({ currentUser, setCurrentView, onJoinLi
           className="text-left bg-white dark:bg-slate-900 p-4 rounded-[20px] border border-slate-100 dark:border-slate-800 shadow-sm hover:border-blue-300 dark:hover:border-slate-700 transition"
         >
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Allowance</span>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">My Allowance</span>
             <Wallet size={14} className="text-blue-900 dark:text-yellow-400" />
           </div>
           <p className="mt-2 text-base sm:text-lg font-black text-blue-900 dark:text-yellow-400 tabular-nums truncate">
@@ -940,10 +940,10 @@ export default function TeacherDashboard({ currentUser, setCurrentView, onJoinLi
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h2 className="text-base font-black text-slate-900 dark:text-white tracking-tight">
-                  Allowance Overview
+                  My Allowance Overview
                 </h2>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  Scholar support disbursements by category.
+                  Your personal allowance disbursements by category.
                 </p>
               </div>
               <button

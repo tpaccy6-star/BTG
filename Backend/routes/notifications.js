@@ -68,12 +68,16 @@ router.get('/', authenticateToken, async (req, res) => {
     }
 
     if (req.user.role !== 'admin') {
-      notifications = notifications.filter(n =>
-        n.type !== 'support' &&
-        !n.title?.toLowerCase().includes('support') &&
-        !n.title?.toLowerCase().includes('assistance') &&
-        !n.link?.includes('assistance')
-      );
+      notifications = notifications.filter((n) => {
+        // Teachers are allowed to see their own personal allowance notifications
+        if (req.user.role === 'teacher' && n.type === 'allowance') return true;
+        return (
+          n.type !== 'support' &&
+          !n.title?.toLowerCase().includes('support') &&
+          !n.title?.toLowerCase().includes('assistance') &&
+          !n.link?.includes('assistance')
+        );
+      });
     }
 
     // Enrich live_session notifications with real-time LiveSession status (LIVE / UPCOMING / ENDED)

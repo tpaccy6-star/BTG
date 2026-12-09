@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Bell, PanelLeftClose, PanelLeftOpen, User, Settings, LogOut, Sun, Moon, Menu } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import NotificationBell from './NotificationBell';
+import InstallAppButton from './InstallAppButton';
 
 export default function Header({ 
   currentUser, 
@@ -86,6 +87,9 @@ export default function Header({
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
+        {/* One-Click PWA Install Button (hidden automatically once installed) */}
+        <InstallAppButton compact isDarkMode={isDarkMode} />
+
         {/* Theme Toggle */}
         <button 
           type="button"

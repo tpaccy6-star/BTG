@@ -36,6 +36,10 @@ import {
 } from 'lucide-react';
 import { getSocketClient } from '../utils/socketClient';
 import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
+import ScheduleDateTimePicker, {
+  isPastDateTime,
+  toLocalDateTimeInput
+} from './ScheduleDateTimePicker';
 
 const inputClass =
   'w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:focus:border-blue-400 dark:focus:ring-blue-950';
@@ -101,6 +105,7 @@ export default function TeacherMentorshipSection({
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'Scheduled' | 'Completed' | 'Cancelled'
   const [searchQuery, setSearchQuery] = useState('');
   const [showCreateForm, setShowCreateForm] = useState(false);
+  const [showMentorExtras, setShowMentorExtras] = useState(false);
   const [form, setForm] = useState(() => initialForm(currentUser?.name || '', isMentor));
   const [initialRefFiles, setInitialRefFiles] = useState([]);
   const [initialAssignmentFile, setInitialAssignmentFile] = useState(null);
@@ -111,6 +116,8 @@ export default function TeacherMentorshipSection({
   const [feedbackDrafts, setFeedbackDrafts] = useState({}); // { [submissionId]: { score, feedback } }
   const [assignmentSetupDraft, setAssignmentSetupDraft] = useState({}); // { [sessionId]: { title, instructions, due_date, max_score, grading_optional } }
   const [scholarSubmitDrafts, setScholarSubmitDrafts] = useState({}); // { [sessionId]: { notes, file } }
+  const [rescheduleSessionId, setRescheduleSessionId] = useState(null);
+  const [rescheduleValue, setRescheduleValue] = useState('');
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -136,9 +143,17 @@ export default function TeacherMentorshipSection({
   useEffect(() => {
     if (isMentor) {
       setModeFilter('online');
-      setForm((prev) => (prev.delivery_mode === 'online' ? prev : { ...prev, delivery_mode: 'online', venue: '' }));
+      setForm((prev) => ({
+        ...prev,
+        delivery_mode: 'online',
+        venue: '',
+        scholar_ids:
+          prev.scholar_ids.length > 0
+            ? prev.scholar_ids
+            : allScholars.map((s) => s.id)
+      }));
     }
-  }, [isMentor]);
+  }, [isMentor, allScholars]);
 
   useEffect(() => {
     loadAll();
@@ -300,13 +315,24 @@ export default function TeacherMentorshipSection({
 
     const effectiveMode = isMentor ? 'online' : form.delivery_mode;
 
-    if (!form.program_name.trim()) {
-      onError?.(isMentor ? 'Please enter a Mentorship Program / Focus.' : 'Please enter a Course Name.');
-      return;
-    }
-    if (!form.cohort_ids.length && !form.scholar_ids.length) {
-      onError?.(isMentor ? 'Please select at least one assigned mentee.' : 'Please select at least one cohort or scholar.');
-      return;
+    if (isMentor) {
+      if (!form.title.trim() && !form.program_name.trim()) {
+        onError?.('Please enter a short session topic.');
+        return;
+      }
+      if (!form.scholar_ids.length) {
+        onError?.('Please select at least one assigned mentee.');
+        return;
+      }
+    } else {
+      if (!form.program_name.trim()) {
+        onError?.('Please enter a Course Name.');
+        return;
+      }
+      if (!form.cohort_ids.length && !form.scholar_ids.length) {
+        onError?.('Please select at least one cohort or scholar.');
+        return;
+      }
     }
     if (effectiveMode === 'face_to_face' && !form.venue.trim()) {
       onError?.('Please enter the venue / place for this face-to-face course.');
@@ -315,22 +341,35 @@ export default function TeacherMentorshipSection({
     if (effectiveMode === 'online' && !form.scheduled_at) {
       onError?.(
         isMentor
-          ? 'Please select a date & time for this online mentorship session so automatic email reminders can be scheduled.'
-          : 'Please select a date & time for this online course so automatic email reminders can be scheduled.'
+          ? 'Please pick a future date & time for this online mentorship session.'
+          : 'Please select a future date & time for this online course so automatic email reminders can be scheduled.'
       );
+      return;
+    }
+    if (form.scheduled_at && isPastDateTime(form.scheduled_at)) {
+      onError?.(
+        isMentor
+          ? 'You cannot schedule a mentorship session in the past. Please choose a future date and time.'
+          : 'You cannot schedule a course in the past. Please choose a future date and time.'
+      );
+      return;
+    }
+    if (form.has_assignment && form.assignment_due_date && isPastDateTime(form.assignment_due_date)) {
+      onError?.('Assignment due date cannot be in the past. Please choose a future date and time.');
       return;
     }
 
     setSaving(true);
     try {
+      const mentorTopic = form.title.trim() || form.program_name.trim();
       const payload = {
-        program_name: form.program_name.trim(),
-        title: form.title.trim() || form.program_name.trim(),
+        program_name: isMentor ? (form.program_name.trim() || 'Online Mentorship') : form.program_name.trim(),
+        title: isMentor ? mentorTopic : (form.title.trim() || form.program_name.trim()),
         mentor_name: form.mentor_name.trim() || currentUser?.name || (isMentor ? 'Rise Her Mentor' : 'Rise Her Teacher'),
         delivery_mode: effectiveMode,
         venue: effectiveMode === 'online' ? null : form.venue.trim(),
         scheduled_at: form.scheduled_at ? new Date(form.scheduled_at).toISOString() : null,
-        goal: form.goal.trim(),
+        goal: isMentor ? (form.goal.trim() || mentorTopic) : form.goal.trim(),
         notes: form.notes.trim(),
         cohort_ids: isMentor ? [] : form.cohort_ids,
         scholar_ids: form.scholar_ids,
@@ -379,9 +418,13 @@ export default function TeacherMentorshipSection({
             ? 'Online course created! Selected scholars were notified and automatic email reminders (1 day before & exact time) are scheduled.'
             : 'Face-to-face course created successfully.'
       );
-      setForm(initialForm(currentUser?.name || '', isMentor));
+      setForm({
+        ...initialForm(currentUser?.name || '', isMentor),
+        scholar_ids: isMentor ? allScholars.map((s) => s.id) : []
+      });
       setInitialRefFiles([]);
       setInitialAssignmentFile(null);
+      setShowMentorExtras(false);
       setShowCreateForm(false);
       setExpandedSessionId(created.id);
       await loadAll();
@@ -555,6 +598,10 @@ export default function TeacherMentorshipSection({
 
   const enableAssignmentForSession = async (session) => {
     const draft = assignmentSetupDraft[session.id] || {};
+    if (draft.due_date && isPastDateTime(draft.due_date)) {
+      onError?.('Assignment due date cannot be in the past. Please choose a future date and time.');
+      return;
+    }
     setSaving(true);
     onError?.('');
     try {
@@ -637,6 +684,51 @@ export default function TeacherMentorshipSection({
       await loadAll();
     } catch (err) {
       onError?.(err.message || `Could not update ${isMentor ? 'session' : 'course'} status.`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openReschedule = (session) => {
+    if (rescheduleSessionId === session.id) {
+      setRescheduleSessionId(null);
+      setRescheduleValue('');
+      return;
+    }
+    const existing = session.scheduled_at ? new Date(session.scheduled_at) : null;
+    const initialVal =
+      existing && !Number.isNaN(existing.valueOf()) && existing.getTime() > Date.now()
+        ? toLocalDateTimeInput(existing)
+        : '';
+    setRescheduleSessionId(session.id);
+    setRescheduleValue(initialVal);
+    setSessionTab((p) => ({ ...p, [session.id]: 'overview' }));
+  };
+
+  const saveReschedule = async (session) => {
+    onError?.('');
+    if (!rescheduleValue) {
+      onError?.('Please pick a future date and time to reschedule.');
+      return;
+    }
+    if (isPastDateTime(rescheduleValue)) {
+      onError?.('Cannot reschedule to a past date and time. Please select an upcoming slot.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await request(`/api/program/mentorship-sessions/${session.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          scheduled_at: new Date(rescheduleValue).toISOString()
+        })
+      });
+      onNotice?.(`${isMentor ? 'Mentorship session' : 'Course'} rescheduled successfully.`);
+      setRescheduleSessionId(null);
+      setRescheduleValue('');
+      await loadAll();
+    } catch (err) {
+      onError?.(err.message || 'Could not reschedule session.');
     } finally {
       setSaving(false);
     }
@@ -1026,11 +1118,11 @@ export default function TeacherMentorshipSection({
               </span>
               <div className="min-w-0">
                 <h2 className="text-base sm:text-lg font-black tracking-tight text-white">
-                  {isMentor ? 'Schedule New Online Mentorship' : 'Create New Course'}
+                  {isMentor ? 'Quick Online Mentorship' : 'Create New Course'}
                 </h2>
                 <p className="text-xs text-blue-100/80 mt-0.5 leading-relaxed">
                   {isMentor
-                    ? 'Schedule a live online mentorship session with your assigned mentee(s), upload reference materials, and optionally attach an assignment.'
+                    ? 'Pick a topic, your mentee(s), and an upcoming time — your Live Classroom & reminders are created automatically.'
                     : 'Choose Face-to-Face or Online, select one or multiple cohorts, upload reference materials, and optionally attach an assignment.'}
                 </p>
               </div>
@@ -1045,7 +1137,224 @@ export default function TeacherMentorshipSection({
             </button>
           </div>
 
+          {isMentor ? (
+            <div className="p-5 sm:p-6 space-y-5">
+              {/* Quick Topic + 1-Tap Chips */}
+              <div className="space-y-2">
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-black text-slate-700 dark:text-slate-200">
+                    Session Topic *
+                  </span>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Weekly Check-in, Career Guidance, CV Review..."
+                    value={form.title}
+                    onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))}
+                    className={inputClass}
+                  />
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    'Weekly Check-in',
+                    'Career Guidance',
+                    'Academic Support',
+                    'CV & Interview Prep',
+                    'Leadership Coaching'
+                  ].map((topic) => (
+                    <button
+                      key={topic}
+                      type="button"
+                      onClick={() => setForm((p) => ({ ...p, title: topic }))}
+                      className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                        form.title === topic
+                          ? 'border-[#1a365f] bg-[#1a365f] text-white dark:border-yellow-400 dark:bg-yellow-400 dark:text-slate-950'
+                          : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 hover:border-blue-400'
+                      }`}
+                    >
+                      {topic}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Assigned Mentees Pills (Pre-selected) */}
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-black text-slate-700 dark:text-slate-200">
+                    Mentees * ({form.scholar_ids.length}/{allScholars.length})
+                  </span>
+                  {allScholars.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        toggleAllVisibleScholars(
+                          !allScholars.every((s) => form.scholar_ids.includes(s.id))
+                        )
+                      }
+                      className="text-[11px] font-bold text-blue-900 dark:text-yellow-400 hover:underline"
+                    >
+                      {allScholars.every((s) => form.scholar_ids.includes(s.id))
+                        ? 'Clear all'
+                        : 'Select all'}
+                    </button>
+                  )}
+                </div>
+                {allScholars.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-slate-200 dark:border-slate-700 p-3 text-xs text-slate-500">
+                    No mentees are assigned to your account yet. Contact staff to assign mentees.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {allScholars.map((scholar) => {
+                      const checked = form.scholar_ids.includes(scholar.id);
+                      return (
+                        <button
+                          key={scholar.id}
+                          type="button"
+                          onClick={() => toggleScholar(scholar.id)}
+                          className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                            checked
+                              ? 'border-[#1a365f] bg-blue-50 text-[#1a365f] dark:border-yellow-400 dark:bg-blue-950/50 dark:text-yellow-300'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          <span
+                            className={`flex h-4 w-4 items-center justify-center rounded-md border ${
+                              checked
+                                ? 'border-[#1a365f] bg-[#1a365f] text-white dark:border-yellow-400 dark:bg-yellow-400 dark:text-slate-950'
+                                : 'border-slate-300 dark:border-slate-600'
+                            }`}
+                          >
+                            {checked && <Check size={11} />}
+                          </span>
+                          <span>{scholar.full_name || scholar.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Compact Future-Only Schedule Picker */}
+              <ScheduleDateTimePicker
+                compact
+                required
+                isOnline
+                value={form.scheduled_at}
+                onChange={(nextVal) => setForm((p) => ({ ...p, scheduled_at: nextVal }))}
+                label="Date & Time"
+                helperText="Online-only live room · automatic 1-day & start-time reminders."
+              />
+
+              {/* Optional Quick Note */}
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-bold text-slate-600 dark:text-slate-300">
+                  Short Agenda / Note (Optional)
+                </span>
+                <input
+                  type="text"
+                  placeholder="Optional talking points or prep note..."
+                  value={form.goal}
+                  onChange={(e) => setForm((p) => ({ ...p, goal: e.target.value }))}
+                  className={inputClass}
+                />
+              </label>
+
+              {/* Collapsible Optional Extras (Materials & Follow-up Assignment) */}
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3">
+                <button
+                  type="button"
+                  onClick={() => setShowMentorExtras((v) => !v)}
+                  className="w-full flex items-center justify-between text-xs font-bold text-slate-600 dark:text-slate-300"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <Paperclip size={13} className="text-blue-900 dark:text-yellow-400" />
+                    <span>Add reference file or follow-up assignment (optional)</span>
+                  </span>
+                  {showMentorExtras ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                </button>
+
+                {showMentorExtras && (
+                  <div className="mt-3 pt-3 border-t border-slate-200/70 dark:border-slate-800 space-y-3">
+                    <label className="block">
+                      <span className="mb-1 block text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                        Reference File(s) (Optional)
+                      </span>
+                      <input
+                        type="file"
+                        multiple
+                        accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.csv,.png,.jpg,.jpeg,.zip"
+                        onChange={(e) => setInitialRefFiles(Array.from(e.target.files || []))}
+                        className={inputClass}
+                      />
+                    </label>
+                    <label className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={form.has_assignment}
+                        onChange={(e) => setForm((p) => ({ ...p, has_assignment: e.target.checked }))}
+                        className="rounded border-slate-300 text-blue-900"
+                      />
+                      <span>Include optional follow-up assignment</span>
+                    </label>
+                    {form.has_assignment && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <input
+                          type="text"
+                          placeholder="Assignment title"
+                          value={form.assignment_title}
+                          onChange={(e) => setForm((p) => ({ ...p, assignment_title: e.target.value }))}
+                          className={inputClass}
+                        />
+                        <input
+                          type="datetime-local"
+                          min={toLocalDateTimeInput(new Date())}
+                          value={form.assignment_due_date}
+                          onChange={(e) => setForm((p) => ({ ...p, assignment_due_date: e.target.value }))}
+                          className={inputClass}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setShowCreateForm(false)}
+                  className={quietButtonClass}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    saving ||
+                    !form.scheduled_at ||
+                    isPastDateTime(form.scheduled_at) ||
+                    (form.has_assignment && isPastDateTime(form.assignment_due_date))
+                  }
+                  className="rise-btn-primary inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-xs font-black tracking-wide disabled:opacity-50"
+                >
+                  {saving && <LoaderCircle size={15} className="animate-spin" />}
+                  <span>Schedule Session</span>
+                </button>
+              </div>
+            </div>
+          ) : (
           <div className="p-5 sm:p-6 space-y-6">
+          {/* STEP 1: Format & Schedule */}
+          <div className="space-y-4">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#1a365f] text-[11px] font-black text-yellow-400">
+                1
+              </span>
+              <h3 className="text-xs font-black uppercase tracking-[0.14em] text-slate-700 dark:text-slate-200">
+                {isMentor ? 'Online Mentorship Schedule' : 'Format & Schedule'}
+              </h3>
+            </div>
 
           {/* Delivery Mode Selector (Teachers / Admins only — Mentors are strictly Online) */}
           {!isMentor && (
@@ -1118,7 +1427,48 @@ export default function TeacherMentorshipSection({
             </div>
           )}
 
-          {/* Core Session Details */}
+          {/* Visual Future-Only Schedule Picker */}
+          <ScheduleDateTimePicker
+            value={form.scheduled_at}
+            onChange={(nextVal) => setForm((p) => ({ ...p, scheduled_at: nextVal }))}
+            required={isMentor || form.delivery_mode === 'online'}
+            isOnline={isMentor || form.delivery_mode === 'online'}
+            label={isMentor ? 'Mentorship Date & Time' : 'Course Date & Time'}
+            helperText={
+              isMentor || form.delivery_mode === 'online'
+                ? 'Required for live room scheduling and automatic reminders. Past dates and times are blocked.'
+                : 'Choose an upcoming date & time for this face-to-face course. Past slots are blocked.'
+            }
+          />
+
+          {!isMentor && form.delivery_mode === 'face_to_face' && (
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-bold text-slate-600 dark:text-slate-300">
+                Venue / Place *
+              </span>
+              <input
+                type="text"
+                required
+                placeholder="e.g. UR CST Main Hall, Room 204"
+                value={form.venue}
+                onChange={(e) => setForm((p) => ({ ...p, venue: e.target.value }))}
+                className={inputClass}
+              />
+            </label>
+          )}
+          </div>
+
+          {/* STEP 2: Course / Session Details */}
+          <div className="space-y-4 pt-4 border-t border-slate-100 dark:border-slate-800">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#1a365f] text-[11px] font-black text-yellow-400">
+                2
+              </span>
+              <h3 className="text-xs font-black uppercase tracking-[0.14em] text-slate-700 dark:text-slate-200">
+                {isMentor ? 'Mentorship Details' : 'Course Details'}
+              </h3>
+            </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <label className="block">
               <span className="mb-1.5 block text-xs font-bold text-slate-600 dark:text-slate-300">
@@ -1170,43 +1520,19 @@ export default function TeacherMentorshipSection({
                 className={inputClass}
               />
             </label>
-
-            <label className="block">
-              <span className="mb-1.5 block text-xs font-bold text-slate-600 dark:text-slate-300">
-                Date &amp; Time {isMentor || form.delivery_mode === 'online' ? '* (Required for Email Reminders)' : ''}
-              </span>
-              <input
-                type="datetime-local"
-                required={isMentor || form.delivery_mode === 'online'}
-                value={form.scheduled_at}
-                onChange={(e) => setForm((p) => ({ ...p, scheduled_at: e.target.value }))}
-                className={inputClass}
-              />
-            </label>
-
-            {!isMentor && form.delivery_mode === 'face_to_face' ? (
-              <label className="block">
-                <span className="mb-1.5 block text-xs font-bold text-slate-600 dark:text-slate-300">
-                  Venue / Place *
-                </span>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. UR CST Main Hall, Room 204"
-                  value={form.venue}
-                  onChange={(e) => setForm((p) => ({ ...p, venue: e.target.value }))}
-                  className={inputClass}
-                />
-              </label>
-            ) : (
-              <div className="flex items-end">
-                <div className="w-full rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/60 dark:bg-indigo-950/30 px-3.5 py-2.5 text-xs font-bold text-indigo-800 dark:text-indigo-300 flex items-center gap-2">
-                  <Video size={15} />
-                  <span>Location: Rise Her Live Classroom (Auto-created)</span>
-                </div>
-              </div>
-            )}
           </div>
+          </div>
+
+          {/* STEP 3: Audience */}
+          <div className="space-y-3 pt-4 border-t border-slate-100 dark:border-slate-800">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#1a365f] text-[11px] font-black text-yellow-400">
+                3
+              </span>
+              <h3 className="text-xs font-black uppercase tracking-[0.14em] text-slate-700 dark:text-slate-200">
+                {isMentor ? 'Assigned Mentees' : 'Target Cohorts & Scholars'}
+              </h3>
+            </div>
 
           {/* Cohort Checkboxes (Teacher/Admin) & Assigned Mentees / Scholars Selection */}
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-4 space-y-3">
@@ -1338,6 +1664,18 @@ export default function TeacherMentorshipSection({
               </div>
             )}
           </div>
+          </div>
+
+          {/* STEP 4: Objectives, Materials & Optional Assignment */}
+          <div className="space-y-4 pt-4 border-t border-slate-100 dark:border-slate-800">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#1a365f] text-[11px] font-black text-yellow-400">
+                4
+              </span>
+              <h3 className="text-xs font-black uppercase tracking-[0.14em] text-slate-700 dark:text-slate-200">
+                Objectives, Materials &amp; Assignment
+              </h3>
+            </div>
 
           {/* Goal & Notes */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1424,14 +1762,20 @@ export default function TeacherMentorshipSection({
 
                 <label className="block">
                   <span className="mb-1 block text-xs font-bold text-slate-600 dark:text-slate-300">
-                    Due Date (Optional)
+                    Due Date (Optional · Future Only)
                   </span>
                   <input
                     type="datetime-local"
+                    min={toLocalDateTimeInput(new Date())}
                     value={form.assignment_due_date}
                     onChange={(e) => setForm((p) => ({ ...p, assignment_due_date: e.target.value }))}
                     className={inputClass}
                   />
+                  {form.assignment_due_date && isPastDateTime(form.assignment_due_date) && (
+                    <span className="mt-1 block text-[11px] font-bold text-red-600 dark:text-red-400">
+                      Due date cannot be in the past.
+                    </span>
+                  )}
                 </label>
 
                 <label className="block sm:col-span-2">
@@ -1497,14 +1841,20 @@ export default function TeacherMentorshipSection({
             </button>
             <button
               type="submit"
-              disabled={saving}
+              disabled={
+                saving ||
+                isPastDateTime(form.scheduled_at) ||
+                (form.has_assignment && isPastDateTime(form.assignment_due_date))
+              }
               className="rise-btn-primary inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-xs font-black tracking-wide disabled:opacity-50"
             >
               {saving && <LoaderCircle size={15} className="animate-spin" />}
-              <span>{isMentor ? 'Save Mentorship Session' : 'Save Course'}</span>
+              <span>Save Course</span>
             </button>
           </div>
           </div>
+          </div>
+          )}
         </motion.form>
       )}
       </AnimatePresence>
@@ -1885,6 +2235,17 @@ export default function TeacherMentorshipSection({
 
                       {canManage && (
                         <div className="flex flex-wrap gap-1.5">
+                          {session.status === 'Scheduled' && (
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => openReschedule(session)}
+                              className={quietButtonClass}
+                            >
+                              <Calendar size={13} />
+                              <span>{rescheduleSessionId === session.id ? 'Close Reschedule' : 'Reschedule'}</span>
+                            </button>
+                          )}
                           {session.status !== 'Completed' && (
                             <button
                               type="button"
@@ -1916,6 +2277,42 @@ export default function TeacherMentorshipSection({
                         </div>
                       )}
                     </div>
+
+                    {/* Inline Reschedule Studio */}
+                    {canManage && rescheduleSessionId === session.id && (
+                      <div className="rounded-2xl border border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-sm space-y-4">
+                        <ScheduleDateTimePicker
+                          compact
+                          required
+                          isOnline={isOnline}
+                          value={rescheduleValue}
+                          onChange={setRescheduleValue}
+                          label={`Reschedule ${isMentor ? 'Online Mentorship' : 'Course'}`}
+                          helperText="Select a new future date and time. Past slots are disabled."
+                        />
+                        <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRescheduleSessionId(null);
+                              setRescheduleValue('');
+                            }}
+                            className={quietButtonClass}
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={saving || !rescheduleValue || isPastDateTime(rescheduleValue)}
+                            onClick={() => saveReschedule(session)}
+                            className="rise-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-black disabled:opacity-50"
+                          >
+                            {saving && <LoaderCircle size={13} className="animate-spin" />}
+                            <span>Save New Schedule</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
                     {/* TAB 1: Overview, Reference Materials, and Online Email Reminders */}
                     {activeTab === 'overview' && (
@@ -2313,6 +2710,7 @@ export default function TeacherMentorshipSection({
                                 />
                                 <input
                                   type="datetime-local"
+                                  min={toLocalDateTimeInput(new Date())}
                                   value={assignmentSetupDraft[session.id]?.due_date || ''}
                                   onChange={(e) =>
                                     setAssignmentSetupDraft((p) => ({

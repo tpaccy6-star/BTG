@@ -414,7 +414,7 @@ router.post('/', asyncRoute(async (req, res) => {
     mentor_name: mentorName,
     goal,
     notes,
-    delivery_mode: deliveryMode = 'face_to_face',
+    delivery_mode: rawDeliveryMode,
     venue,
     scheduled_at: scheduledAt,
     cohort_ids: rawCohortIds = [],
@@ -428,16 +428,32 @@ router.post('/', asyncRoute(async (req, res) => {
   } = req.body || {};
 
   const isMentorCreator = req.user.role === 'mentor';
-  if (!programName || typeof programName !== 'string' || programName.trim().length < 2) {
-    return fail(res, 422, isMentorCreator ? 'Program name is required.' : 'Course name is required.');
+  const rawProgram = typeof programName === 'string' ? programName.trim() : '';
+  const rawTitle = typeof title === 'string' ? title.trim() : '';
+  const rawGoal = typeof goal === 'string' ? goal.trim() : '';
+
+  if (isMentorCreator) {
+    if (rawTitle.length < 2 && rawProgram.length < 2) {
+      return fail(res, 422, 'Please enter a short session topic.');
+    }
+  } else {
+    if (rawProgram.length < 2) {
+      return fail(res, 422, 'Course name is required.');
+    }
+    if (rawGoal.length < 3) {
+      return fail(res, 422, 'Course goal or description is required.');
+    }
   }
-  if (!goal || typeof goal !== 'string' || goal.trim().length < 3) {
-    return fail(res, 422, isMentorCreator ? 'Mentorship goal or description is required.' : 'Course goal or description is required.');
-  }
-  if (isMentorCreator && deliveryMode && deliveryMode !== 'online') {
+
+  const effectiveProgramName = isMentorCreator
+    ? (rawProgram || 'Online Mentorship')
+    : rawProgram;
+  const effectiveTitle = rawTitle || rawProgram || 'Online Mentorship Session';
+  const effectiveGoal = rawGoal || effectiveTitle;
+  if (isMentorCreator && rawDeliveryMode !== undefined && rawDeliveryMode !== null && rawDeliveryMode !== '' && rawDeliveryMode !== 'online') {
     return fail(res, 422, 'Mentors can only schedule online mentorship sessions.');
   }
-  const normalizedMode = isMentorCreator ? 'online' : (deliveryMode === 'online' ? 'online' : 'face_to_face');
+  const normalizedMode = isMentorCreator ? 'online' : (rawDeliveryMode === 'online' ? 'online' : 'face_to_face');
   if (normalizedMode === 'face_to_face' && (!venue || !String(venue).trim())) {
     return fail(res, 422, 'Please provide the venue or place for a face-to-face course.');
   }
@@ -482,22 +498,35 @@ router.post('/', asyncRoute(async (req, res) => {
     return fail(res, 422, 'Please select at least one cohort or scholar.');
   }
 
+  const nowWithGrace = Date.now() - 60_000;
   const parsedScheduledAt = scheduledAt ? new Date(scheduledAt) : null;
   if (scheduledAt && Number.isNaN(parsedScheduledAt.valueOf())) {
     return fail(res, 422, 'Invalid session date and time.');
+  }
+  if (parsedScheduledAt && parsedScheduledAt.getTime() < nowWithGrace) {
+    return fail(
+      res,
+      422,
+      isMentorCreator
+        ? 'Cannot schedule a mentorship session in the past. Please choose a future date and time.'
+        : 'Cannot schedule a course in the past. Please choose a future date and time.'
+    );
   }
 
   const parsedDueDate = assignmentDueDate ? new Date(assignmentDueDate) : null;
   if (assignmentDueDate && Number.isNaN(parsedDueDate.valueOf())) {
     return fail(res, 422, 'Invalid assignment due date.');
   }
+  if (hasAssignment && parsedDueDate && parsedDueDate.getTime() < nowWithGrace) {
+    return fail(res, 422, 'Assignment due date cannot be in the past. Please choose a future date and time.');
+  }
 
   const session = await MentorshipSession.create({
     createdById: req.user.id,
-    mentorName: (mentorName && String(mentorName).trim()) || req.user.name || 'Rise Her Teacher',
-    programName: programName.trim(),
-    title: (title && String(title).trim()) || programName.trim(),
-    goal: goal.trim(),
+    mentorName: (mentorName && String(mentorName).trim()) || req.user.name || (isMentorCreator ? 'Rise Her Mentor' : 'Rise Her Teacher'),
+    programName: effectiveProgramName,
+    title: effectiveTitle,
+    goal: effectiveGoal,
     notes: notes ? String(notes).trim() : null,
     deliveryMode: normalizedMode,
     venue: normalizedMode === 'online' ? null : String(venue).trim(),
@@ -505,7 +534,7 @@ router.post('/', asyncRoute(async (req, res) => {
     cohortIdsJson: JSON.stringify(cohortIds),
     scholarIdsJson: JSON.stringify(scholarIds),
     hasAssignment: Boolean(hasAssignment),
-    assignmentTitle: hasAssignment ? (String(assignmentTitle || '').trim() || `${programName.trim()} Assignment`) : null,
+    assignmentTitle: hasAssignment ? (String(assignmentTitle || '').trim() || `${effectiveTitle} Assignment`) : null,
     assignmentInstructions: hasAssignment ? (String(assignmentInstructions || '').trim() || null) : null,
     assignmentDueDate: hasAssignment ? parsedDueDate : null,
     assignmentGradingOptional: assignmentGradingOptional !== false,
@@ -588,8 +617,17 @@ router.patch('/:sessionId', asyncRoute(async (req, res) => {
   if (body.venue !== undefined && session.deliveryMode !== 'online') {
     updates.venue = body.venue ? String(body.venue).trim() : null;
   }
+  const nowWithGrace = Date.now() - 60_000;
   if (body.scheduled_at !== undefined) {
-    updates.scheduledAt = body.scheduled_at ? new Date(body.scheduled_at) : null;
+    const nextScheduled = body.scheduled_at ? new Date(body.scheduled_at) : null;
+    if (body.scheduled_at && Number.isNaN(nextScheduled.valueOf())) {
+      return fail(res, 422, 'Invalid session date and time.');
+    }
+    const prevTime = session.scheduledAt ? new Date(session.scheduledAt).getTime() : null;
+    if (nextScheduled && nextScheduled.getTime() !== prevTime && nextScheduled.getTime() < nowWithGrace) {
+      return fail(res, 422, 'Cannot reschedule to a past date and time. Please select a future slot.');
+    }
+    updates.scheduledAt = nextScheduled;
   }
   if (body.has_assignment !== undefined) {
     updates.hasAssignment = Boolean(body.has_assignment);
@@ -601,7 +639,15 @@ router.patch('/:sessionId', asyncRoute(async (req, res) => {
     updates.assignmentInstructions = body.assignment_instructions ? String(body.assignment_instructions).trim() : null;
   }
   if (body.assignment_due_date !== undefined) {
-    updates.assignmentDueDate = body.assignment_due_date ? new Date(body.assignment_due_date) : null;
+    const nextDue = body.assignment_due_date ? new Date(body.assignment_due_date) : null;
+    if (body.assignment_due_date && Number.isNaN(nextDue.valueOf())) {
+      return fail(res, 422, 'Invalid assignment due date.');
+    }
+    const prevDue = session.assignmentDueDate ? new Date(session.assignmentDueDate).getTime() : null;
+    if (nextDue && nextDue.getTime() !== prevDue && nextDue.getTime() < nowWithGrace) {
+      return fail(res, 422, 'Assignment due date cannot be in the past.');
+    }
+    updates.assignmentDueDate = nextDue;
   }
   if (body.assignment_grading_optional !== undefined) {
     updates.assignmentGradingOptional = Boolean(body.assignment_grading_optional);

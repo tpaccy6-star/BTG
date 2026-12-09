@@ -8,30 +8,44 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg', 'Logo.png', 'rise-logo.png'],
+      includeAssets: [
+        'favicon.svg',
+        'Logo.png',
+        'rise-logo.png',
+        'apple-touch-icon.png',
+        'pwa-192x192.png',
+        'pwa-512x512.png',
+        'pwa-maskable-512x512.png'
+      ],
       manifest: {
-        name: 'Generation Rise Scholar Portal',
-        short_name: 'GenRise',
-        description: 'Generation Rise Scholar Portal',
-        theme_color: '#0f172a',
-        background_color: '#0f172a',
+        id: '/',
+        name: 'Rise Her - Generation Rise',
+        short_name: 'Rise Her',
+        description: 'Rise Her Scholar & Mentorship Portal by Generation Rise Foundation',
+        start_url: '/',
+        scope: '/',
+        theme_color: '#1A365F',
+        background_color: '#1A365F',
         display: 'standalone',
+        orientation: 'any',
         icons: [
           {
-            src: 'Logo.png',
+            src: 'pwa-192x192.png',
             sizes: '192x192',
-            type: 'image/png'
+            type: 'image/png',
+            purpose: 'any'
           },
           {
-            src: 'Logo.png',
-            sizes: '512x512',
-            type: 'image/png'
-          },
-          {
-            src: 'Logo.png',
+            src: 'pwa-512x512.png',
             sizes: '512x512',
             type: 'image/png',
-            purpose: 'any maskable'
+            purpose: 'any'
+          },
+          {
+            src: 'pwa-maskable-512x512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable'
           }
         ]
       },

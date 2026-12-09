@@ -24,7 +24,8 @@ import models, {
   Notification,
   Cohort,
   ProgramAcademicResult,
-  MentorshipSession
+  MentorshipSession,
+  ChatChannelSetting
 } from './models.js';
 import {
   attachCacheSocketIO,
@@ -35,6 +36,8 @@ import seedDatabase from './seed.js';
 import { seedAcademicTemplatesAndSample } from './utils/academicSeed.js';
 import { startMentorshipReminderScheduler } from './utils/mentorshipMailer.js';
 import { attachLiveClassroomSocket } from './sockets/liveClassroom.js';
+import { attachChatSocket } from './sockets/chatSocket.js';
+import { READ_ONLY_ANNOUNCEMENTS_CHANNEL } from './utils/chatHelpers.js';
 import { startLiveSessionScheduler } from './services/liveSessionScheduler.js';
 import { startFriendlyWeekScheduler } from './services/friendlyWeekScheduler.js';
 
@@ -51,6 +54,7 @@ import rosterRoutes from './routes/roster.js';
 import programSuiteRoutes from './routes/programSuite.js';
 import liveSessionRoutes from './routes/liveSessions.js';
 import collaboratorReportsRoutes from './routes/collaboratorReports.js';
+import chatRoutes from './routes/chat.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'generation_rise_super_secret_key_2026';
 const PORT = process.env.PORT || 5000;
@@ -59,6 +63,10 @@ const PORT = process.env.PORT || 5000;
 const uploadsDir = './uploads';
 if (!fs.existsSync(uploadsDir)) {
   fs.mkdirSync(uploadsDir);
+}
+const chatUploadsDir = path.join(uploadsDir, 'chat');
+if (!fs.existsSync(chatUploadsDir)) {
+  fs.mkdirSync(chatUploadsDir, { recursive: true });
 }
 const backupsDir = './backups';
 if (!fs.existsSync(backupsDir)) {
@@ -87,9 +95,6 @@ const io = new Server(server, {
     methods: ['GET', 'POST']
   }
 });
-const communicationStaffRoles = ['admin', 'teacher'];
-const leadershipAndStaffRoles = ['admin', 'teacher', 'mentor', 'collaborator'];
-const onlineSocketCounts = new Map();
 
 io.use(async (socket, next) => {
   const headerAuth = socket.handshake.headers?.authorization;
@@ -136,9 +141,11 @@ app.use('/api/roster', rosterRoutes);
 app.use('/api/program', programSuiteRoutes);
 app.use('/api/live-sessions', liveSessionRoutes);
 app.use('/api/collaborator-reports', collaboratorReportsRoutes);
+app.use('/api/chat', chatRoutes);
 
-// Attach Live Classroom Socket.IO signaling & presence handlers
+// Attach Socket.IO realtime handlers (Live Classroom + Upgraded Chat)
 attachLiveClassroomSocket(io, JWT_SECRET);
+attachChatSocket(io);
 
 // 8. Attendance Checkpoint Route
 app.post('/api/attendance/mark', authenticateToken, async (req, res) => {
@@ -171,329 +178,6 @@ app.post('/api/attendance/mark', authenticateToken, async (req, res) => {
   } catch (err) {
     res.status(500).json({ error: 'Error logging attendance.' });
   }
-});
-
-const findChatContacts = async (user) => {
-  const account = await User.findByPk(user.id);
-  if (!account) throw new Error('Authenticated user no longer exists.');
-
-  const where = account.role === 'teacher'
-    ? {
-        id: { [Op.ne]: account.id },
-        role: { [Op.in]: ['scholar', 'mentor', 'collaborator', 'admin', 'ceo'] }
-      }
-    : account.role === 'ceo'
-    ? {
-        id: { [Op.ne]: account.id },
-        role: { [Op.in]: leadershipAndStaffRoles }
-      }
-    : account.role === 'collaborator'
-    ? {
-        id: { [Op.ne]: account.id },
-        role: { [Op.in]: [...communicationStaffRoles, 'ceo'] }
-      }
-    : account.role === 'mentor'
-    ? { [Op.and]: [
-        { id: { [Op.ne]: account.id } },
-        {
-          [Op.or]: [
-            { role: 'scholar', assignedMentorId: account.id },
-            { role: { [Op.in]: [...communicationStaffRoles, 'ceo'] } }
-          ]
-        }
-      ] }
-    : ['scholar', 'beneficiary'].includes(account.role)
-      ? {
-          [Op.or]: [
-            ...(account.assignedMentorId ? [{ id: account.assignedMentorId, role: 'mentor' }] : []),
-            { role: { [Op.in]: communicationStaffRoles } }
-          ]
-        }
-      : { id: { [Op.ne]: account.id } };
-
-  return User.findAll({
-    where,
-    attributes: ['id', 'name', 'role', 'initials', 'avatarUrl', 'university', 'cohortId'],
-    order: [['name', 'ASC']]
-  });
-};
-
-const canDirectMessage = (sender, recipient) => (
-  sender.id !== recipient.id && (
-    (sender.role === 'teacher' && ['scholar', 'beneficiary', 'mentor', 'collaborator', 'admin', 'ceo'].includes(recipient.role)) ||
-    (sender.role === 'ceo' && leadershipAndStaffRoles.includes(recipient.role)) ||
-    (sender.role === 'collaborator' && [...communicationStaffRoles, 'ceo'].includes(recipient.role)) ||
-    (sender.role === 'mentor' && (
-      (['scholar', 'beneficiary'].includes(recipient.role) && recipient.assignedMentorId === sender.id) ||
-      [...communicationStaffRoles, 'ceo'].includes(recipient.role)
-    )) ||
-    (['scholar', 'beneficiary'].includes(sender.role) && (
-      (recipient.role === 'mentor' && sender.assignedMentorId === recipient.id) ||
-      communicationStaffRoles.includes(recipient.role)
-    )) ||
-    (sender.role !== 'teacher' && communicationStaffRoles.includes(sender.role))
-  )
-);
-
-app.get('/api/chat/contacts', authenticateToken, async (req, res) => {
-  try {
-    res.json(await findChatContacts(req.user));
-  } catch (err) {
-    console.error('Error fetching chat contacts:', err);
-    res.status(500).json({ error: 'Failed to fetch chat contacts.' });
-  }
-});
-
-app.get('/api/chat/cohorts', authenticateToken, async (req, res) => {
-  try {
-    const account = await User.findByPk(req.user.id, { attributes: ['id', 'role', 'cohortId'] });
-    if (!account) return res.status(404).json({ error: 'User not found.' });
-
-    if (account.role === 'mentor' || account.role === 'collaborator' || account.role === 'ceo') {
-      return res.json([]);
-    }
-
-    const where = ['scholar', 'beneficiary'].includes(account.role)
-      ? (account.cohortId ? { id: account.cohortId } : { id: -1 })
-      : {};
-
-    const cohorts = await Cohort.findAll({
-      where,
-      include: [{
-        model: User,
-        as: 'scholarsList',
-        where: { role: 'scholar' },
-        attributes: ['id'],
-        required: false
-      }],
-      order: [['id', 'ASC']]
-    });
-
-    res.json(cohorts.map((c) => {
-      const item = c.get({ plain: true });
-      return {
-        id: item.id,
-        channelId: `cohort-${item.id}`,
-        name: item.name,
-        university: item.university || '',
-        memberCount: (item.scholarsList || []).length || item.scholars || 0
-      };
-    }));
-  } catch (err) {
-    console.error('Error fetching chat cohorts:', err);
-    res.status(500).json({ error: 'Failed to fetch cohort channels.' });
-  }
-});
-
-// 9. Chat History Route
-app.get('/api/chat/history', authenticateToken, async (req, res) => {
-  try {
-    const account = await User.findByPk(req.user.id, { attributes: ['id', 'role', 'cohortId'] });
-    const contacts = await findChatContacts(req.user);
-    const contactIds = contacts.map(contact => contact.id);
-    const historyConditions = contactIds.length > 0
-      ? [
-          { senderId: req.user.id, recipientId: { [Op.in]: contactIds } },
-          { senderId: { [Op.in]: contactIds }, recipientId: req.user.id }
-        ]
-      : [];
-    if (req.user.role !== 'mentor' && req.user.role !== 'teacher' && req.user.role !== 'collaborator' && req.user.role !== 'ceo') {
-      historyConditions.push({ recipientId: 'group-all' });
-    }
-    if (req.user.role === 'teacher' || req.user.role === 'admin') {
-      historyConditions.push({ recipientId: { [Op.like]: 'cohort-%' } });
-    } else if (['scholar', 'beneficiary'].includes(req.user.role) && account?.cohortId) {
-      historyConditions.push({ recipientId: `cohort-${account.cohortId}` });
-    }
-    if (historyConditions.length === 0) {
-      return res.json([]);
-    }
-
-    const messages = await Message.findAll({
-      where: { [Op.or]: historyConditions },
-      order: [['timestamp', 'ASC']]
-    });
-    res.json(messages);
-  } catch (err) {
-    console.error('Error fetching chat history:', err);
-    res.status(500).json({ error: 'Error fetching chat logs.' });
-  }
-});
-
-// --- WebSockets Event Handlers ---
-io.on('connection', (socket) => {
-  console.log('Socket client connected:', socket.id);
-  const user = socket.data.user;
-
-  socket.on('joinRoom', () => {
-    if (socket.data.joinedChat) return;
-    socket.data.joinedChat = true;
-    socket.join(user.id);
-    console.log(`User ${user.id} joined room.`);
-
-    // Join cohort group channels automatically
-    if (user.role === 'teacher' || user.role === 'admin') {
-      Cohort.findAll({ attributes: ['id'] }).then((cohorts) => {
-        if (!socket.connected) return;
-        cohorts.forEach((c) => socket.join(`cohort-${c.id}`));
-      }).catch((err) => console.error('Failed joining cohort rooms:', err));
-    } else if (['scholar', 'beneficiary'].includes(user.role) && user.cohortId) {
-      socket.join(`cohort-${user.cohortId}`);
-    }
-
-    const connectionCount = (onlineSocketCounts.get(user.id) || 0) + 1;
-    onlineSocketCounts.set(user.id, connectionCount);
-
-    findChatContacts(user).then(contacts => {
-      if (!socket.connected) return;
-      socket.data.chatContactIds = contacts.map(contact => contact.id);
-      socket.emit('presenceSnapshot', socket.data.chatContactIds.filter(
-        contactId => onlineSocketCounts.has(contactId)
-      ));
-      for (const contactId of socket.data.chatContactIds) {
-        io.to(contactId).emit('presenceUpdate', { userId: user.id, online: true });
-      }
-    }).catch(error => {
-      console.error('Failed to initialize chat presence:', error);
-      socket.emit('communicationError', 'Unable to load online contact status.');
-    });
-  });
-
-  socket.on('typing', async (data = {}) => {
-    const { recipientId, isTyping } = data || {};
-    if (typeof recipientId !== 'string' || typeof isTyping !== 'boolean') return;
-    if (recipientId === 'group-all' || recipientId.startsWith('cohort-')) return;
-    try {
-      const [sender, recipient] = await Promise.all([
-        User.findByPk(user.id),
-        User.findByPk(recipientId)
-      ]);
-      if (!sender || !recipient || !canDirectMessage(sender, recipient)) return;
-      io.to(recipientId).emit('userTyping', {
-        userId: sender.id,
-        userName: sender.name,
-        isTyping
-      });
-    } catch (error) {
-      console.error('Failed to update typing status:', error);
-    }
-  });
-
-  socket.on('sendMessage', async (data, acknowledge) => {
-    const respond = typeof acknowledge === 'function' ? acknowledge : () => {};
-    const recipientId = data?.recipientId;
-    const content = typeof data?.content === 'string' ? data.content.trim() : '';
-
-    try {
-      if (!content || content.length > 5000) {
-        return respond({ error: 'Messages must be between 1 and 5000 characters.' });
-      }
-      if (typeof recipientId !== 'string' || !recipientId.trim()) {
-        return respond({ error: 'Choose a valid contact.' });
-      }
-
-      const isCohortChannel = recipientId.startsWith('cohort-');
-
-      if (recipientId === 'group-all') {
-        if (user.role === 'mentor') {
-          return respond({ error: 'Mentors can communicate with their assigned mentee(s) and staff only.' });
-        }
-        if (user.role === 'collaborator') {
-          return respond({ error: 'Collaborators can communicate with program staff only.' });
-        }
-        if (user.role === 'ceo') {
-          return respond({ error: 'CEO messaging is scoped to leadership and staff only.' });
-        }
-        if (user.role === 'teacher') {
-          return respond({ error: 'Teachers can message cohorts, individual scholars, mentors, collaborators, or administrators only.' });
-        }
-      } else if (isCohortChannel) {
-        if (user.role === 'mentor') {
-          return respond({ error: 'Mentors can communicate with their assigned mentee(s) and staff only.' });
-        }
-        if (user.role === 'collaborator') {
-          return respond({ error: 'Collaborators can communicate with program staff only.' });
-        }
-        if (user.role === 'ceo') {
-          return respond({ error: 'CEO messaging is scoped to leadership and staff only.' });
-        }
-        const cohortId = Number(recipientId.replace('cohort-', ''));
-        if (!Number.isInteger(cohortId) || cohortId < 1) {
-          return respond({ error: 'Choose a valid cohort.' });
-        }
-        const cohort = await Cohort.findByPk(cohortId);
-        if (!cohort) {
-          return respond({ error: 'Cohort not found.' });
-        }
-        const sender = await User.findByPk(user.id, { attributes: ['id', 'role', 'cohortId'] });
-        const allowed =
-          sender &&
-          (['teacher', 'admin'].includes(sender.role) ||
-            (['scholar', 'beneficiary'].includes(sender.role) && Number(sender.cohortId) === cohortId));
-        if (!allowed) {
-          return respond({ error: 'You cannot message this cohort.' });
-        }
-        socket.join(recipientId);
-      } else {
-        const recipient = await User.findByPk(recipientId);
-        const sender = await User.findByPk(user.id);
-        const canMessage = sender && recipient && canDirectMessage(sender, recipient);
-        if (!canMessage) {
-          return respond({
-            error: sender?.role === 'mentor'
-              ? 'Mentors can communicate with their assigned mentee(s) and staff only.'
-              : 'You cannot message this contact.'
-          });
-        }
-      }
-
-      const msg = await Message.create({
-        senderId: user.id,
-        senderName: user.name,
-        recipientId,
-        content
-      });
-
-      // Broadcast to specific recipient room (or cohort room) and sender room
-      io.to(recipientId).emit('newMessage', msg);
-      io.to(user.id).emit('newMessage', msg);
-
-      // If it's a global group message
-      if (recipientId === 'group-all') {
-        for (const connectedSocket of io.sockets.sockets.values()) {
-          if (
-            connectedSocket.id !== socket.id &&
-            connectedSocket.data.user.role !== 'mentor' &&
-            connectedSocket.data.user.role !== 'teacher' &&
-            connectedSocket.data.user.role !== 'collaborator' &&
-            connectedSocket.data.user.role !== 'ceo'
-          ) {
-            connectedSocket.emit('newMessage', msg);
-          }
-        }
-      }
-      return respond({ success: true });
-    } catch (err) {
-      console.error('Error saving socket message:', err);
-      return respond({ error: 'Failed to send message.' });
-    }
-  });
-
-  socket.on('disconnect', () => {
-    console.log('Socket client disconnected:', socket.id);
-    if (!socket.data.joinedChat) return;
-
-    const connectionCount = (onlineSocketCounts.get(user.id) || 1) - 1;
-    if (connectionCount > 0) {
-      onlineSocketCounts.set(user.id, connectionCount);
-      return;
-    }
-
-    onlineSocketCounts.delete(user.id);
-    for (const contactId of socket.data.chatContactIds || []) {
-      io.to(contactId).emit('presenceUpdate', { userId: user.id, online: false });
-    }
-  });
 });
 
 app.use((err, req, res, next) => {
@@ -573,6 +257,47 @@ const initApp = async () => {
       if (!userTable.bio) {
         await qi.addColumn(userTableName, 'bio', { type: User.rawAttributes.bio.type, allowNull: true });
       }
+      if (!userTable.lastSeenAt) {
+        await qi.addColumn(userTableName, 'lastSeenAt', { type: User.rawAttributes.lastSeenAt.type, allowNull: true });
+      }
+      if (!userTable.chatPrivacyJson) {
+        await qi.addColumn(userTableName, 'chatPrivacyJson', { type: User.rawAttributes.chatPrivacyJson.type, allowNull: true });
+      }
+
+      if (existingTables.has('messages')) {
+        const msgTableName = Message.getTableName();
+        const msgTable = await qi.describeTable(msgTableName);
+        const messageAdditions = [
+          'clientMessageId',
+          'messageType',
+          'replyToId',
+          'replySnapshotJson',
+          'attachmentsJson',
+          'linkPreviewJson',
+          'reactionsJson',
+          'editedAt',
+          'deletedForAll',
+          'deletedByModerator',
+          'moderatorReason',
+          'deletedForUserIdsJson',
+          'forwarded',
+          'starredByUserIdsJson',
+          'pinnedAt',
+          'pinnedById',
+          'deliveredToJson',
+          'readByJson'
+        ];
+        for (const attr of messageAdditions) {
+          if (!msgTable[attr] && Message.rawAttributes[attr]) {
+            const spec = Message.rawAttributes[attr];
+            await qi.addColumn(msgTableName, attr, {
+              type: spec.type,
+              allowNull: spec.allowNull !== false,
+              ...(spec.defaultValue !== undefined ? { defaultValue: spec.defaultValue } : {})
+            });
+          }
+        }
+      }
 
       if (existingTables.has('program_academic_results')) {
         const academicTableName = ProgramAcademicResult.getTableName();
@@ -619,6 +344,15 @@ const initApp = async () => {
       }
 
       await sequelize.sync();
+      await ChatChannelSetting.findOrCreate({
+        where: { channelId: READ_ONLY_ANNOUNCEMENTS_CHANNEL },
+        defaults: {
+          channelId: READ_ONLY_ANNOUNCEMENTS_CHANNEL,
+          readOnly: true,
+          slowModeSeconds: 0,
+          description: 'Official Generation Rise Foundation announcements. Only administrators can post.'
+        }
+      }).catch(() => {});
       await seedAcademicTemplatesAndSample();
       // Ensure a demo school collaborator account exists for volunteering school meeting reports
       const existingCollab = await User.findOne({ where: { email: 'collaborator@generationrise.org' } });
