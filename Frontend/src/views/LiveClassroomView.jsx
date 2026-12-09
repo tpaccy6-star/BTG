@@ -550,7 +550,7 @@ function LiveSessionSummaryView({
                   Rise Her · My Class Summary
                 </p>
                 <p className="truncate text-sm font-black text-slate-900 dark:text-white">
-                  {session?.title || 'Online Mentorship Class'}
+                  {session?.title || (currentUser?.role === 'mentor' ? 'Online Mentorship Class' : 'Online Course Class')}
                 </p>
               </div>
             </div>
@@ -570,7 +570,7 @@ function LiveSessionSummaryView({
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[#1a365f] hover:bg-[#23477a] dark:bg-yellow-400 dark:hover:bg-yellow-300 px-4 py-2 text-xs font-black text-white dark:text-blue-950 shadow-sm transition"
               >
                 <ArrowLeft size={14} />
-                <span>Back to Mentorship</span>
+                <span>{currentUser?.role === 'mentor' ? 'Back to Mentorship' : 'Back to Courses'}</span>
               </button>
             </div>
           </div>
@@ -609,7 +609,7 @@ function LiveSessionSummaryView({
                 </div>
 
                 <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black tracking-tight text-white">
-                  {session?.title || 'Online Mentorship Session'}
+                  {session?.title || (currentUser?.role === 'mentor' ? 'Online Mentorship Session' : 'Online Course Session')}
                 </h1>
 
                 <p className="text-sm text-blue-100/85 leading-relaxed">
@@ -1371,7 +1371,7 @@ function LiveSessionSummaryView({
                 <h3 className="text-xs font-black uppercase tracking-wider">Next Steps</h3>
               </div>
               <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                Return to Mentorship to upload follow-up notes, review scholar assignments, or update manual attendance remarks.
+                Return to {currentUser?.role === 'mentor' ? 'Mentorship' : 'Courses'} to upload follow-up notes, review scholar assignments, or update manual attendance remarks.
               </p>
               <button
                 type="button"
@@ -1379,7 +1379,7 @@ function LiveSessionSummaryView({
                 className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#1a365f] hover:bg-[#23477a] dark:bg-yellow-400 dark:hover:bg-yellow-300 px-4 py-2.5 text-xs font-black text-white dark:text-blue-950 shadow-sm transition"
               >
                 <ArrowLeft size={14} />
-                <span>Return to Mentorship Workspace</span>
+                <span>{currentUser?.role === 'mentor' ? 'Return to Mentorship Workspace' : 'Return to Courses Workspace'}</span>
               </button>
             </div>
           </div>
@@ -1548,7 +1548,7 @@ export default function LiveClassroomView({ sessionId, currentUser, onExit }) {
             onClick={onExit}
             className="inline-flex items-center gap-2 rounded-xl bg-yellow-400 px-5 py-2.5 text-xs font-black uppercase text-blue-950"
           >
-            <ArrowLeft size={14} /> Back to Mentorship
+            <ArrowLeft size={14} /> {currentUser?.role === 'mentor' ? 'Back to Mentorship' : 'Back to Courses'}
           </button>
         </div>
       </div>

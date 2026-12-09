@@ -24,7 +24,7 @@ function getRoleNavTree(userRole) {
   const programChildren = [
     { id: 'academic-results', label: 'Academic Results', icon: GraduationCap, view: 'academic-results', hash: '#/academic-results' },
     { id: 'friendly-weeks', label: 'Friendly Weeks', icon: Users, view: 'friendly-weeks', hash: '#/friendly-weeks' },
-    { id: 'mentorship', label: 'Mentorship', icon: HeartHandshake, view: 'mentorship', hash: '#/mentorship' },
+    { id: 'courses', label: 'Courses', icon: BookOpen, view: 'courses', hash: '#/courses' },
     { id: 'assistance', label: 'Support & Assistance', icon: HeartHandshake, view: 'assistance', hash: '#/assistance' },
   ];
 
@@ -82,13 +82,13 @@ function getRoleNavTree(userRole) {
 
   if (userRole === 'teacher') {
     const teacherProgramChildren = [
-      { id: 'mentorship', label: 'Mentorship', icon: HeartHandshake, view: 'mentorship', hash: '#/mentorship' },
+      { id: 'courses', label: 'Courses', icon: BookOpen, view: 'courses', hash: '#/courses' },
       { id: 'assistance', label: 'Allowance', icon: HeartHandshake, view: 'assistance', hash: '#/assistance' },
     ];
     return [
       { id: 'dashboard', icon: Home, label: 'Global Hub', view: 'dashboard', hash: '#/dashboard' },
       { id: 'cohorts', icon: Layers, label: 'Cohorts', view: 'cohorts', hash: '#/cohorts' },
-      { id: 'programs', icon: Database, label: 'Program Suite', view: 'mentorship', hash: '#/mentorship', children: teacherProgramChildren },
+      { id: 'programs', icon: Database, label: 'Program Suite', view: 'courses', hash: '#/courses', children: teacherProgramChildren },
       { id: 'school-reports', icon: Building2, label: 'School Reports', view: 'school-reports', hash: '#/school-reports' },
       { id: 'announcements', icon: Megaphone, label: 'Broadcasts', view: 'announcements', hash: '#/announcements' },
       { id: 'chat', icon: MessageCircle, label: 'Messages', view: 'chat', hash: '#/chat' },
