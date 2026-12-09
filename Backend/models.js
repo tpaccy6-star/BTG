@@ -599,6 +599,12 @@ export const ProgramAssistance = sequelize.define('ProgramAssistance', {
     allowNull: false,
     field: 'beneficiary_id'
   },
+  recipientGroup: {
+    type: DataTypes.STRING(30),
+    allowNull: false,
+    defaultValue: 'scholar',
+    field: 'recipient_group' // 'scholar' | 'teacher' | 'mentor' | 'staff'
+  },
   supportType: {
     type: DataTypes.STRING(100),
     allowNull: false,
@@ -668,6 +674,26 @@ export const ProgramAssistance = sequelize.define('ProgramAssistance', {
     type: DataTypes.TEXT,
     allowNull: true,
     field: 'confirmation_notes'
+  },
+  createdById: {
+    type: DataTypes.UUID,
+    allowNull: true,
+    field: 'created_by_id'
+  },
+  approvedById: {
+    type: DataTypes.UUID,
+    allowNull: true,
+    field: 'approved_by_id'
+  },
+  approvedAt: {
+    type: DataTypes.DATE,
+    allowNull: true,
+    field: 'approved_at'
+  },
+  approvalNotes: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+    field: 'approval_notes'
   }
 }, { ...programTimestamps, tableName: 'program_assistance' });
 
@@ -1323,6 +1349,8 @@ ProgramMentorship.belongsTo(Cohort, { foreignKey: 'cohortId', as: 'cohort' });
 
 User.hasMany(ProgramAssistance, { foreignKey: 'beneficiaryId', as: 'programAssistance' });
 ProgramAssistance.belongsTo(User, { foreignKey: 'beneficiaryId', as: 'beneficiary' });
+ProgramAssistance.belongsTo(User, { foreignKey: 'createdById', as: 'createdBy' });
+ProgramAssistance.belongsTo(User, { foreignKey: 'approvedById', as: 'approvedBy' });
 
 User.hasMany(ProgramSupportRequest, { foreignKey: 'beneficiaryId', as: 'supportRequests' });
 ProgramSupportRequest.belongsTo(User, { foreignKey: 'beneficiaryId', as: 'beneficiary' });

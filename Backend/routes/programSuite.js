@@ -77,7 +77,11 @@ function classifyAssistanceCategory(supportType = '') {
 
 router.use(authenticateToken);
 router.use((req, res, next) => {
-  if (req.user?.role === 'ceo' && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+  const isCeoPaymentApproval =
+    req.user?.role === 'ceo' &&
+    req.method === 'PATCH' &&
+    /^\/financial-assistance\/[^/]+(\/decision)?$/.test(req.path);
+  if (req.user?.role === 'ceo' && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !isCeoPaymentApproval) {
     return res.status(403).json({
       detail: 'CEO account has read-only executive oversight on program records.',
       error: 'CEO account has read-only executive oversight on program records.'
@@ -213,25 +217,25 @@ function publicAcademicResult(record) {
     ? rawModules.map(publicAcademicModule)
     : (result.subject
       ? [{
-          id: result.id,
-          academic_result_id: result.id,
-          module_code: result.subject,
-          module_name: '',
-          credits: Number(result.totalCredits ?? 0),
-          marks: Number(result.score ?? 0),
-          max_marks: Number(result.maxScore ?? 100) || 100,
-          percentage: roundTwo(
-            (Number(result.maxScore ?? 100) || 100) > 0
-              ? (Number(result.score ?? 0) / (Number(result.maxScore ?? 100) || 100)) * 100
-              : 0
-          ),
-          aggregate: result.overallAggregate || computeAggregate(
-            (Number(result.maxScore ?? 100) || 100) > 0
-              ? (Number(result.score ?? 0) / (Number(result.maxScore ?? 100) || 100)) * 100
-              : 0
-          ),
-          sort_order: 0
-        }]
+        id: result.id,
+        academic_result_id: result.id,
+        module_code: result.subject,
+        module_name: '',
+        credits: Number(result.totalCredits ?? 0),
+        marks: Number(result.score ?? 0),
+        max_marks: Number(result.maxScore ?? 100) || 100,
+        percentage: roundTwo(
+          (Number(result.maxScore ?? 100) || 100) > 0
+            ? (Number(result.score ?? 0) / (Number(result.maxScore ?? 100) || 100)) * 100
+            : 0
+        ),
+        aggregate: result.overallAggregate || computeAggregate(
+          (Number(result.maxScore ?? 100) || 100) > 0
+            ? (Number(result.score ?? 0) / (Number(result.maxScore ?? 100) || 100)) * 100
+            : 0
+        ),
+        sort_order: 0
+      }]
       : []);
 
   const computed = computeTranscriptSummary(modules);
@@ -350,14 +354,38 @@ function publicSupportRequest(record) {
   };
 }
 
+const VALID_RECIPIENT_GROUPS = new Set(['scholar', 'teacher', 'mentor', 'staff']);
+
+function deriveRecipientGroup(role, explicitGroup = '') {
+  const normalizedExplicit = String(explicitGroup || '').trim().toLowerCase();
+  if (VALID_RECIPIENT_GROUPS.has(normalizedExplicit)) return normalizedExplicit;
+  const r = String(role || '').toLowerCase();
+  if (r === 'teacher') return 'teacher';
+  if (r === 'mentor') return 'mentor';
+  if (['admin', 'staff', 'collaborator', 'ceo'].includes(r)) return 'staff';
+  return 'scholar';
+}
+
+function assistanceInclude() {
+  return [
+    { model: User, as: 'beneficiary', attributes: ['id', 'name', 'email', 'phone', 'role', 'university'] },
+    { model: User, as: 'createdBy', attributes: ['id', 'name', 'email', 'role'], required: false },
+    { model: User, as: 'approvedBy', attributes: ['id', 'name', 'email', 'role'], required: false }
+  ];
+}
+
 function publicAssistance(record) {
   const assistance = plain(record);
+  const recipientGroup = deriveRecipientGroup(assistance.beneficiary?.role, assistance.recipientGroup);
   return {
     id: assistance.id,
     beneficiary_id: assistance.beneficiaryId,
-    beneficiary_name: assistance.beneficiary?.name || 'Scholar',
+    beneficiary_name: assistance.beneficiary?.name || 'Recipient',
     beneficiary_email: assistance.beneficiary?.email,
-    beneficiary_university: assistance.beneficiary?.university || 'University of Rwanda',
+    beneficiary_phone: assistance.beneficiary?.phone || '',
+    beneficiary_role: assistance.beneficiary?.role || 'scholar',
+    beneficiary_university: assistance.beneficiary?.university || 'Generation Rise Foundation',
+    recipient_group: recipientGroup,
     support_type: assistance.supportType,
     amount: assistance.amount,
     currency: assistance.currency || 'RWF',
@@ -371,6 +399,12 @@ function publicAssistance(record) {
     received_confirmed: Boolean(assistance.receivedConfirmed),
     confirmed_at: assistance.confirmedAt || null,
     confirmation_notes: assistance.confirmationNotes || '',
+    created_by_id: assistance.createdById || null,
+    created_by_name: assistance.createdBy?.name || assistance.disbursedBy || 'System Admin',
+    approved_by_id: assistance.approvedById || null,
+    approved_by_name: assistance.approvedBy?.name || null,
+    approved_at: assistance.approvedAt || null,
+    approval_notes: assistance.approvalNotes || '',
     created_at: assistance.createdAt
   };
 }
@@ -385,13 +419,17 @@ async function notifyUser(userId, title, message, link, type) {
   });
 }
 
+async function notifyRole(role, title, message, link, type) {
+  const users = await User.findAll({
+    attributes: ['id'],
+    where: { role }
+  });
+  await Promise.all(users.map((person) => notifyUser(person.id, title, message, link, type)));
+}
+
 async function notifyStaff(title, message, link, type) {
   // ONLY Admin receives beneficiary / support requests
-  const staff = await User.findAll({
-    attributes: ['id'],
-    where: { role: 'admin' }
-  });
-  await Promise.all(staff.map((person) => notifyUser(person.id, title, message, link, type)));
+  await notifyRole('admin', title, message, link, type);
 }
 
 async function findScholar(id) {
@@ -502,9 +540,9 @@ router.get('/dashboard', asyncRoute(async (req, res) => {
   const weekFilter = staff
     ? { status: { [Op.ne]: 'Cancelled' } }
     : {
-        [Op.or]: [{ beneficiaryOneId: req.user.id }, { beneficiaryTwoId: req.user.id }],
-        status: { [Op.in]: ['Pending', 'Confirmed'] }
-      };
+      [Op.or]: [{ beneficiaryOneId: req.user.id }, { beneficiaryTwoId: req.user.id }],
+      status: { [Op.in]: ['Pending', 'Confirmed'] }
+    };
 
   const [
     academics,
@@ -534,10 +572,10 @@ router.get('/dashboard', asyncRoute(async (req, res) => {
     staff
       ? ProgramAcademicResult.findAll({ attributes: ['averageScore', 'score', 'maxScore', 'status'] })
       : ProgramAcademicResult.findAll({
-          where: { beneficiaryId: req.user.id },
-          attributes: ['averageScore', 'score', 'maxScore', 'status', 'term', 'academicYear', 'verdict', 'overallAggregate', 'totalCredits', 'createdAt'],
-          order: [['createdAt', 'DESC']]
-        }),
+        where: { beneficiaryId: req.user.id },
+        attributes: ['averageScore', 'score', 'maxScore', 'status', 'term', 'academicYear', 'verdict', 'overallAggregate', 'totalCredits', 'createdAt'],
+        order: [['createdAt', 'DESC']]
+      }),
     ProgramFriendlyWeek.findAll({
       where: weekFilter,
       include: [
@@ -574,11 +612,19 @@ router.get('/dashboard', asyncRoute(async (req, res) => {
     special: 0,
     total_excl_computer: 0,
     total_all: 0,
+    pending_approval_count: 0,
+    pending_approval_amount: 0,
     record_count: assistanceRows.length,
     latest: assistanceRows[0] ? publicAssistance(assistanceRows[0]) : null
   };
   assistanceRows.forEach((row) => {
     const amount = Number(row.amount) || 0;
+    if (row.status === 'Pending CEO Approval') {
+      financial.pending_approval_count += 1;
+      financial.pending_approval_amount += amount;
+      return;
+    }
+    if (row.status === 'Rejected') return;
     const cat = classifyAssistanceCategory(row.supportType);
     financial[cat] += amount;
     financial.total_all += amount;
@@ -640,14 +686,14 @@ router.get('/dashboard', asyncRoute(async (req, res) => {
 
   const latestAcademic = !staff && scholarAcademicRows[0]
     ? {
-        term: scholarAcademicRows[0].term,
-        academic_year: scholarAcademicRows[0].academicYear,
-        average_score: scholarAcademicRows[0].averageScore ?? scholarAcademicRows[0].score,
-        overall_aggregate: scholarAcademicRows[0].overallAggregate,
-        verdict: scholarAcademicRows[0].verdict,
-        total_credits: scholarAcademicRows[0].totalCredits,
-        status: scholarAcademicRows[0].status
-      }
+      term: scholarAcademicRows[0].term,
+      academic_year: scholarAcademicRows[0].academicYear,
+      average_score: scholarAcademicRows[0].averageScore ?? scholarAcademicRows[0].score,
+      overall_aggregate: scholarAcademicRows[0].overallAggregate,
+      verdict: scholarAcademicRows[0].verdict,
+      total_credits: scholarAcademicRows[0].totalCredits,
+      status: scholarAcademicRows[0].status
+    }
     : null;
 
   const latestPairing = latestFriendlyWeeks[0] ? publicFriendlyWeek(latestFriendlyWeeks[0]) : null;
@@ -655,23 +701,23 @@ router.get('/dashboard', asyncRoute(async (req, res) => {
   res.json({
     stats: staff
       ? {
-          beneficiaries_count: await User.count({ where: { role: 'scholar' } }),
-          cohorts_count: await Cohort.count(),
-          friendly_weeks_count: friendlyWeeks,
-          academic_results_count: academics,
-          average_academic_score: overallAverage,
-          financial_assistance_count: assistanceRows.length,
-          support_requests_count: supportRequestsCount,
-          pending_support_requests_count: pendingSupportRequestsCount
-        }
+        beneficiaries_count: await User.count({ where: { role: 'scholar' } }),
+        cohorts_count: await Cohort.count(),
+        friendly_weeks_count: friendlyWeeks,
+        academic_results_count: academics,
+        average_academic_score: overallAverage,
+        financial_assistance_count: assistanceRows.length,
+        support_requests_count: supportRequestsCount,
+        pending_support_requests_count: pendingSupportRequestsCount
+      }
       : {
-          academic_results_count: academics,
-          friendly_weeks_count: friendlyWeeks,
-          reviewed_average: overallAverage,
-          financial_assistance_count: assistanceRows.length,
-          support_requests_count: supportRequestsCount,
-          pending_support_requests_count: pendingSupportRequestsCount
-        },
+        academic_results_count: academics,
+        friendly_weeks_count: friendlyWeeks,
+        reviewed_average: overallAverage,
+        financial_assistance_count: assistanceRows.length,
+        support_requests_count: supportRequestsCount,
+        pending_support_requests_count: pendingSupportRequestsCount
+      },
     financial,
     latest_academic: latestAcademic,
     latest_friendly_week: latestPairing,
@@ -711,7 +757,7 @@ router.post('/cohorts', asyncRoute(async (req, res) => {
   if (!requireStaff(req, res)) return;
   const { name, description, beneficiary_ids: ids = [] } = req.body || {};
   if (!validText(name, 2, 120) || !optionalText(description, 5000) ||
-      !Array.isArray(ids) || !ids.every(validUuid) || new Set(ids).size !== ids.length) {
+    !Array.isArray(ids) || !ids.every(validUuid) || new Set(ids).size !== ids.length) {
     return fail(res, 422, 'Enter a valid cohort name, description, and member list.');
   }
   const created = await sequelize.transaction(async (transaction) => {
@@ -742,7 +788,7 @@ router.put('/cohorts/:cohortId/members', asyncRoute(async (req, res) => {
   const cohortId = Number(req.params.cohortId);
   const ids = req.body?.beneficiary_ids;
   if (!Number.isInteger(cohortId) || cohortId < 1 || !Array.isArray(ids) ||
-      !ids.every(validUuid) || new Set(ids).size !== ids.length) {
+    !ids.every(validUuid) || new Set(ids).size !== ids.length) {
     return fail(res, 422, 'Enter a valid list of cohort members.');
   }
   await sequelize.transaction(async (transaction) => {
@@ -772,9 +818,9 @@ router.post('/cohorts/:cohortId/mentorship', asyncRoute(async (req, res) => {
   const cohortId = Number(req.params.cohortId);
   const { mentor_name: mentorName, goal, next_session: nextSession, notes, status = 'Pending' } = req.body || {};
   if (!Number.isInteger(cohortId) || cohortId < 1 || !validText(mentorName, 2, 150) ||
-      !validText(goal, 3, 5000) || !optionalText(notes, 5000) ||
-      !validDateTime(nextSession) ||
-      !['Pending', 'Completed', 'Cancelled'].includes(status)) {
+    !validText(goal, 3, 5000) || !optionalText(notes, 5000) ||
+    !validDateTime(nextSession) ||
+    !['Pending', 'Completed', 'Cancelled'].includes(status)) {
     return fail(res, 422, 'Enter valid mentorship details.');
   }
   const cohort = await Cohort.findByPk(cohortId, {
@@ -1110,7 +1156,7 @@ router.patch('/academic-results/:resultId/modules/:moduleId', asyncRoute(async (
     return fail(res, 422, 'Enter a valid module code and name.');
   }
   if (!Number.isFinite(nextCredits) || nextCredits < 0 || !Number.isFinite(nextMarks) || nextMarks < 0 ||
-      nextMarks > nextMaxMarks) {
+    nextMarks > nextMaxMarks) {
     return fail(res, 422, 'Enter valid non-negative credits and marks (0–100).');
   }
 
@@ -1173,8 +1219,8 @@ router.post('/academic-templates', asyncRoute(async (req, res) => {
   if (!requireStaff(req, res)) return;
   const { name, school = 'University of Rwanda', campus = '', combination = '', year_level: yearLevel = '', term = '', modules } = req.body || {};
   if (!validText(name, 2, 160) || !validText(school, 2, 160) ||
-      !optionalText(campus, 120) || !optionalText(combination, 120) ||
-      !optionalText(yearLevel, 60) || !optionalText(term, 80)) {
+    !optionalText(campus, 120) || !optionalText(combination, 120) ||
+    !optionalText(yearLevel, 60) || !optionalText(term, 80)) {
     return fail(res, 422, 'Enter a valid template name and metadata.');
   }
   const parsed = parseTemplateModules(modules);
@@ -1199,8 +1245,8 @@ router.put('/academic-templates/:templateId', asyncRoute(async (req, res) => {
   if (!template) return fail(res, 404, 'Module template not found.');
   const { name, school = 'University of Rwanda', campus = '', combination = '', year_level: yearLevel = '', term = '', modules } = req.body || {};
   if (!validText(name, 2, 160) || !validText(school, 2, 160) ||
-      !optionalText(campus, 120) || !optionalText(combination, 120) ||
-      !optionalText(yearLevel, 60) || !optionalText(term, 80)) {
+    !optionalText(campus, 120) || !optionalText(combination, 120) ||
+    !optionalText(yearLevel, 60) || !optionalText(term, 80)) {
     return fail(res, 422, 'Enter a valid template name and metadata.');
   }
   const parsed = parseTemplateModules(modules);
@@ -1467,7 +1513,7 @@ router.get('/friendly-weeks', asyncRoute(async (req, res) => {
   await ProgramFriendlyWeek.update(
     { status: 'Confirmed' },
     { where: { status: 'Pending' } }
-  ).catch(() => {});
+  ).catch(() => { });
 
   const where = isStaff(req.user) ? {} : {
     [Op.or]: [{ beneficiaryOneId: req.user.id }, { beneficiaryTwoId: req.user.id }],
@@ -1485,7 +1531,7 @@ router.post('/friendly-weeks', asyncRoute(async (req, res) => {
   if (!requireStaff(req, res)) return;
   const { beneficiary_one_id: oneId, beneficiary_two_id: twoId, week_start: weekStart, notes, status = 'Confirmed' } = req.body || {};
   if (!validUuid(oneId) || !validUuid(twoId) || oneId === twoId || !validDate(weekStart) ||
-      !optionalText(notes, 5000) || !['Pending', 'Confirmed', 'Cancelled'].includes(status)) {
+    !optionalText(notes, 5000) || !['Pending', 'Confirmed', 'Cancelled'].includes(status)) {
     return fail(res, 422, 'Enter valid Friendly Week pairing details.');
   }
   const [one, two] = await Promise.all([findScholar(oneId), findScholar(twoId)]);
@@ -1548,7 +1594,7 @@ router.post('/friendly-weeks/ai-generate', asyncRoute(async (req, res) => {
   const { week_start: weekStart, cohort_id: cohortId, focus = 'all', auto_save: autoSave = false } = req.body || {};
   if (weekStart && !validDate(weekStart)) return fail(res, 422, 'Enter a valid week start date.');
   if (cohortId !== undefined && cohortId !== null && cohortId !== '' &&
-      (!Number.isInteger(Number(cohortId)) || Number(cohortId) < 1)) {
+    (!Number.isInteger(Number(cohortId)) || Number(cohortId) < 1)) {
     return fail(res, 422, 'Enter a valid cohort.');
   }
   const start = weekStart || new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
@@ -1677,10 +1723,10 @@ router.post('/friendly-weeks/bulk-create', asyncRoute(async (req, res) => {
   if (!requireStaff(req, res)) return;
   const { pairings, status = 'Confirmed' } = req.body || {};
   if (!Array.isArray(pairings) || !pairings.length || pairings.length > 100 ||
-      !['Pending', 'Confirmed', 'Cancelled'].includes(status) ||
-      pairings.some((pair) => !validUuid(pair.beneficiary_one_id) ||
-        !validUuid(pair.beneficiary_two_id) || pair.beneficiary_one_id === pair.beneficiary_two_id ||
-        !validDate(pair.week_start) || !optionalText(pair.notes, 5000))) {
+    !['Pending', 'Confirmed', 'Cancelled'].includes(status) ||
+    pairings.some((pair) => !validUuid(pair.beneficiary_one_id) ||
+      !validUuid(pair.beneficiary_two_id) || pair.beneficiary_one_id === pair.beneficiary_two_id ||
+      !validDate(pair.week_start) || !optionalText(pair.notes, 5000))) {
     return fail(res, 422, 'Provide a valid list of pairings to save.');
   }
   const scholarIds = [...new Set(pairings.flatMap((pair) => [
@@ -1766,7 +1812,7 @@ router.post('/mentorship', asyncRoute(async (req, res) => {
   if (!requireStaff(req, res)) return;
   const { beneficiary_id: beneficiaryId, mentor_name: mentorName, goal, next_session: nextSession, notes, status = 'Pending' } = req.body || {};
   if (!validUuid(beneficiaryId) || !validText(mentorName, 2, 150) || !validText(goal, 3, 5000) ||
-      !optionalText(notes, 5000) || !['Pending', 'Completed', 'Cancelled'].includes(status)) {
+    !optionalText(notes, 5000) || !['Pending', 'Completed', 'Cancelled'].includes(status)) {
     return fail(res, 422, 'Enter valid mentorship details.');
   }
   const scholar = await findScholar(beneficiaryId);
@@ -1799,16 +1845,65 @@ router.patch('/mentorship/:mentorshipId', asyncRoute(async (req, res) => {
   res.json(publicMentorship(updated));
 }));
 
-// Support and financial assistance (Read-only for scholars, full CRUD for Admin)
+// Recipient directory grouped by section (Scholars, Teachers, Mentors, Staff) for Admin & CEO
+router.get('/disbursement-recipients', asyncRoute(async (req, res) => {
+  if (!['admin', 'ceo'].includes(req.user.role)) {
+    return fail(res, 403, 'Access denied.');
+  }
+  const users = await User.findAll({
+    attributes: ['id', 'name', 'email', 'phone', 'role', 'university', 'yearLevel', 'cohortId'],
+    order: [['name', 'ASC']]
+  });
+  const grouped = { scholar: [], teacher: [], mentor: [], staff: [] };
+  users.forEach((u) => {
+    const person = plain(u);
+    const group = deriveRecipientGroup(person.role);
+    grouped[group].push({
+      id: person.id,
+      name: person.name,
+      full_name: person.name,
+      email: person.email,
+      phone: person.phone || '',
+      role: person.role,
+      university: person.university || '',
+      year_level: person.yearLevel || '',
+      cohort_id: person.cohortId || null,
+      recipient_group: group
+    });
+  });
+  res.json(grouped);
+}));
+
+// Support and financial assistance (Admin creates payment orders -> CEO approves/rejects -> Admin disburses)
 router.get('/financial-assistance', asyncRoute(async (req, res) => {
   const isScholar = req.user.role === 'scholar' || req.user.role === 'beneficiary';
-  const isStaff = ['admin', 'staff', 'teacher', 'mentor', 'ceo'].includes(req.user.role);
-  if (!isScholar && !isStaff) return fail(res, 403, 'Access denied.');
+  const role = req.user.role;
+  const allowed = isScholar || ['admin', 'staff', 'teacher', 'mentor', 'ceo', 'collaborator'].includes(role);
+  if (!allowed) return fail(res, 403, 'Access denied.');
 
-  const where = isScholar ? { beneficiaryId: req.user.id } : {};
+  let where = {};
+  if (isScholar) {
+    where = {
+      beneficiaryId: req.user.id,
+      status: { [Op.notIn]: ['Pending CEO Approval', 'Rejected'] }
+    };
+  } else if (role === 'teacher') {
+    where = {
+      [Op.or]: [
+        { recipientGroup: 'scholar', status: { [Op.notIn]: ['Pending CEO Approval', 'Rejected'] } },
+        { beneficiaryId: req.user.id, status: { [Op.notIn]: ['Pending CEO Approval', 'Rejected'] } }
+      ]
+    };
+  } else if (role === 'mentor' || role === 'collaborator') {
+    where = {
+      beneficiaryId: req.user.id,
+      status: { [Op.notIn]: ['Pending CEO Approval', 'Rejected'] }
+    };
+  }
+
   const records = await ProgramAssistance.findAll({
     where,
-    include: [{ model: User, as: 'beneficiary', attributes: ['id', 'name', 'email', 'university'] }],
+    include: assistanceInclude(),
     order: [['supportDate', 'DESC'], ['createdAt', 'DESC']]
   });
   res.json(records.map(publicAssistance));
@@ -1816,25 +1911,40 @@ router.get('/financial-assistance', asyncRoute(async (req, res) => {
 
 router.get('/financial-assistance/summary', asyncRoute(async (req, res) => {
   const isScholar = req.user.role === 'scholar' || req.user.role === 'beneficiary';
-  const isStaff = ['admin', 'staff', 'teacher', 'mentor', 'ceo'].includes(req.user.role);
-  if (!isScholar && !isStaff) return fail(res, 403, 'Access denied.');
+  const isStaffMember = ['admin', 'staff', 'teacher', 'mentor', 'ceo'].includes(req.user.role);
+  if (!isScholar && !isStaffMember) return fail(res, 403, 'Access denied.');
 
-  const where = isScholar ? { beneficiaryId: req.user.id } : {};
+  const where = isScholar
+    ? { beneficiaryId: req.user.id, status: { [Op.notIn]: ['Pending CEO Approval', 'Rejected'] } }
+    : {};
   const records = await ProgramAssistance.findAll({
     where,
-    attributes: ['currency', 'amount', 'supportType', 'disbursementMethod', 'status']
+    attributes: ['currency', 'amount', 'supportType', 'disbursementMethod', 'status', 'recipientGroup']
   });
 
   const totals = {};
   const byMethod = {};
   const byCategory = {};
+  const byGroup = { scholar: 0, teacher: 0, mentor: 0, staff: 0 };
   let totalDisbursedRwf = 0;
+  let pendingApprovalCount = 0;
+  let pendingApprovalRwf = 0;
 
   records.forEach((record) => {
     const amount = Number(record.amount) || 0;
     const curr = record.currency || 'RWF';
+    if (record.status === 'Pending CEO Approval') {
+      pendingApprovalCount += 1;
+      if (curr === 'RWF') pendingApprovalRwf += amount;
+      return;
+    }
+    if (record.status === 'Rejected') return;
+
     totals[curr] = (totals[curr] || 0) + amount;
     if (curr === 'RWF') totalDisbursedRwf += amount;
+
+    const grp = deriveRecipientGroup(null, record.recipientGroup);
+    byGroup[grp] = (byGroup[grp] || 0) + amount;
 
     const method = record.disbursementMethod || 'MTN Mobile Money';
     byMethod[method] = (byMethod[method] || 0) + amount;
@@ -1846,19 +1956,23 @@ router.get('/financial-assistance/summary', asyncRoute(async (req, res) => {
   res.json({
     record_count: records.length,
     total_rwf: totalDisbursedRwf,
+    pending_approval_count: pendingApprovalCount,
+    pending_approval_rwf: pendingApprovalRwf,
     totals_by_currency: totals,
+    by_group: byGroup,
     by_method: byMethod,
     by_category: byCategory
   });
 }));
 
-// Admin CRUD: Create Disbursement (Strictly admin/staff only, read-only for scholars)
+// Admin creates a payment / disbursement order (ALWAYS enters "Pending CEO Approval" — CEO must approve!)
 router.post('/financial-assistance', asyncRoute(async (req, res) => {
-  if (req.user.role !== 'admin' && !staffRoles.has(req.user.role)) {
-    return fail(res, 403, 'Access denied. Stipend records are read-only for scholars and managed exclusively by administrators.');
+  if (req.user.role !== 'admin') {
+    return fail(res, 403, 'Access denied. Only administrators can initiate payment orders.');
   }
   const {
     beneficiary_id: beneficiaryId,
+    recipient_group: requestedGroup = 'scholar',
     support_type: supportType,
     amount,
     currency = 'RWF',
@@ -1866,99 +1980,154 @@ router.post('/financial-assistance', asyncRoute(async (req, res) => {
     disbursement_method: disbursementMethod = 'MTN Mobile Money',
     recipient_account: recipientAccount = '',
     reference_number: referenceNumber = '',
-    disbursed_by: disbursedBy = 'Generation Rise Foundation',
-    status = 'Disbursed',
+    disbursed_by: disbursedBy = req.user.name || 'Generation Rise Foundation',
     details
   } = req.body || {};
 
   const numericAmount = amount === '' || amount == null ? 0 : Number(amount);
   const finalCurrency = String(currency).trim().toUpperCase();
+  const normalizedGroup = deriveRecipientGroup(null, requestedGroup);
 
-  // Support Bulk Disbursement to ALL scholars
-  if (beneficiaryId === 'ALL') {
-    if (!validText(supportType, 2, 100) ||
-        !Number.isFinite(numericAmount) || numericAmount < 0 ||
-        !/^[A-Z]{3}$/.test(finalCurrency) || !validDate(supportDate) || !optionalText(details, 5000)) {
-      return fail(res, 422, 'Enter valid disbursement and support details.');
-    }
-    const allScholars = await User.findAll({ where: { role: 'scholar' } });
-    if (!allScholars.length) return fail(res, 404, 'No active scholars found to disburse to.');
+  if (!validText(supportType, 2, 100) ||
+    !Number.isFinite(numericAmount) || numericAmount < 0 ||
+    !/^[A-Z]{3}$/.test(finalCurrency) || !validDate(supportDate) || !optionalText(details, 5000)) {
+    return fail(res, 422, 'Enter valid disbursement and support details.');
+  }
+
+  // Bulk payment orders per section: ALL / ALL_SCHOLARS / ALL_TEACHERS / ALL_MENTORS / ALL_STAFF
+  const bulkMap = {
+    ALL: { group: normalizedGroup, roles: normalizedGroup === 'staff' ? ['admin', 'collaborator', 'ceo'] : [normalizedGroup] },
+    ALL_SCHOLARS: { group: 'scholar', roles: ['scholar'] },
+    ALL_TEACHERS: { group: 'teacher', roles: ['teacher'] },
+    ALL_MENTORS: { group: 'mentor', roles: ['mentor'] },
+    ALL_STAFF: { group: 'staff', roles: ['admin', 'collaborator', 'ceo'] }
+  };
+
+  if (bulkMap[beneficiaryId]) {
+    const { group, roles } = bulkMap[beneficiaryId];
+    const recipients = await User.findAll({ where: { role: { [Op.in]: roles } } });
+    if (!recipients.length) return fail(res, 404, `No active ${group} accounts found to create payment orders for.`);
 
     const createdList = [];
-    for (const sc of allScholars) {
+    for (const recipient of recipients) {
       const rec = await ProgramAssistance.create({
-        beneficiaryId: sc.id,
+        beneficiaryId: recipient.id,
+        recipientGroup: group,
         supportType: supportType.trim(),
         amount: numericAmount,
         currency: finalCurrency,
         supportDate,
         disbursementMethod: String(disbursementMethod || 'MTN Mobile Money').trim(),
-        recipientAccount: String(recipientAccount || sc.email || '').trim(),
-        referenceNumber: String(referenceNumber || `BULK-${Date.now().toString().slice(-6)}`).trim(),
-        disbursedBy: String(disbursedBy || 'Generation Rise Foundation').trim(),
+        recipientAccount: String(recipientAccount || recipient.phone || recipient.email || '').trim(),
+        referenceNumber: String(referenceNumber || `ORD-${Date.now().toString().slice(-6)}`).trim(),
+        disbursedBy: String(disbursedBy || req.user.name || 'Generation Rise Foundation').trim(),
         details: details?.trim() || null,
-        status: status.trim() || 'Disbursed',
-        receivedConfirmed: true,
-        confirmedAt: new Date()
+        status: 'Pending CEO Approval',
+        createdById: req.user.id,
+        receivedConfirmed: false,
+        confirmedAt: null
       });
       createdList.push(rec);
-      await notifyUser(
-        sc.id,
-        'Financial Support Recorded',
-        `A disbursement of ${numericAmount.toLocaleString()} ${finalCurrency} via ${rec.disbursementMethod} was recorded by Generation Rise Foundation.`,
-        'assistance',
-        'support'
-      );
     }
-    return res.status(201).json(publicAssistance(await ProgramAssistance.findByPk(createdList[0].id, {
-      include: [{ model: User, as: 'beneficiary', attributes: ['id', 'name', 'email', 'university'] }]
-    })));
+
+    const totalBatchAmount = numericAmount * createdList.length;
+    await notifyRole(
+      'ceo',
+      `Payment Orders Awaiting CEO Approval (${createdList.length})`,
+      `${req.user.name} submitted ${createdList.length} ${group} payment order(s) for "${supportType.trim()}" totaling ${totalBatchAmount.toLocaleString()} ${finalCurrency}.`,
+      'assistance',
+      'support'
+    );
+
+    const firstFull = await ProgramAssistance.findByPk(createdList[0].id, { include: assistanceInclude() });
+    return res.status(201).json({
+      ...publicAssistance(firstFull),
+      created_count: createdList.length
+    });
   }
 
-  if (!validUuid(beneficiaryId) || !validText(supportType, 2, 100) ||
-      !Number.isFinite(numericAmount) || numericAmount < 0 ||
-      !/^[A-Z]{3}$/.test(finalCurrency) || !validDate(supportDate) || !optionalText(details, 5000)) {
-    return fail(res, 422, 'Enter valid disbursement and support details.');
+  if (!validUuid(beneficiaryId)) {
+    return fail(res, 422, 'Please select a valid recipient.');
   }
 
-  const scholar = await findScholar(beneficiaryId);
-  if (!scholar) return fail(res, 404, 'Scholar account not found.');
+  const recipient = await User.findByPk(beneficiaryId);
+  if (!recipient) return fail(res, 404, 'Selected recipient account was not found.');
+
+  const resolvedGroup = deriveRecipientGroup(recipient.role, requestedGroup);
 
   const record = await ProgramAssistance.create({
-    beneficiaryId,
+    beneficiaryId: recipient.id,
+    recipientGroup: resolvedGroup,
     supportType: supportType.trim(),
     amount: numericAmount,
     currency: finalCurrency,
     supportDate,
     disbursementMethod: String(disbursementMethod || 'MTN Mobile Money').trim(),
-    recipientAccount: String(recipientAccount || '').trim(),
-    referenceNumber: String(referenceNumber || '').trim(),
-    disbursedBy: String(disbursedBy || 'Generation Rise Foundation').trim(),
+    recipientAccount: String(recipientAccount || recipient.phone || '').trim(),
+    referenceNumber: String(referenceNumber || `ORD-${Date.now().toString().slice(-6)}`).trim(),
+    disbursedBy: String(disbursedBy || req.user.name || 'Generation Rise Foundation').trim(),
     details: details?.trim() || null,
-    status: status.trim() || 'Disbursed',
-    receivedConfirmed: true,
-    confirmedAt: new Date()
+    status: 'Pending CEO Approval',
+    createdById: req.user.id,
+    receivedConfirmed: false,
+    confirmedAt: null
   });
 
-  await notifyUser(
-    beneficiaryId,
-    'Financial Support Recorded',
-    `A disbursement of ${numericAmount.toLocaleString()} ${finalCurrency} via ${record.disbursementMethod} was recorded by Generation Rise Foundation.`,
-    'programs',
+  await notifyRole(
+    'ceo',
+    'Payment Order Awaiting CEO Approval',
+    `${req.user.name} created a ${resolvedGroup} payment order of ${numericAmount.toLocaleString()} ${finalCurrency} for ${recipient.name} (${supportType.trim()}).`,
+    'assistance',
     'support'
   );
 
   res.status(201).json(publicAssistance(await ProgramAssistance.findByPk(record.id, {
-    include: [{ model: User, as: 'beneficiary', attributes: ['id', 'name', 'email', 'university'] }]
+    include: assistanceInclude()
   })));
 }));
 
-// Admin CRUD: Update Disbursement
-router.patch('/financial-assistance/:id', asyncRoute(async (req, res) => {
-  if (req.user.role !== 'admin' && !staffRoles.has(req.user.role)) {
-    return fail(res, 403, 'Access denied. Only administrators can update disbursement records.');
+// CEO-Only Approval / Rejection Decision Endpoint
+router.patch('/financial-assistance/:id/decision', asyncRoute(async (req, res) => {
+  if (req.user.role !== 'ceo') {
+    return fail(res, 403, 'Access denied. Only the CEO can approve or reject payment orders.');
   }
-  const record = await ProgramAssistance.findByPk(req.params.id);
+  const record = await ProgramAssistance.findByPk(req.params.id, { include: assistanceInclude() });
+  if (!record) return fail(res, 404, 'Payment order not found.');
+
+  const { decision, approval_notes: approvalNotes = '' } = req.body || {};
+  const normalized = String(decision || '').trim().toLowerCase();
+  if (!['approve', 'approved', 'reject', 'rejected'].includes(normalized)) {
+    return fail(res, 422, 'Decision must be "approve" or "reject".');
+  }
+
+  const nextStatus = normalized.startsWith('approve') ? 'Approved' : 'Rejected';
+  await record.update({
+    status: nextStatus,
+    approvedById: req.user.id,
+    approvedAt: new Date(),
+    approvalNotes: String(approvalNotes || '').trim() || null
+  });
+
+  const amountText = `${Number(record.amount || 0).toLocaleString()} ${record.currency || 'RWF'}`;
+  const noteSuffix = approvalNotes ? ` Note: ${String(approvalNotes).trim()}` : '';
+  await notifyRole(
+    'admin',
+    nextStatus === 'Approved' ? 'Payment Order Approved by CEO' : 'Payment Order Rejected by CEO',
+    `CEO ${req.user.name} ${nextStatus.toLowerCase()} the ${amountText} payment order for ${record.beneficiary?.name || 'recipient'} (${record.supportType}).${noteSuffix}`,
+    'assistance',
+    'support'
+  );
+
+  const updated = await ProgramAssistance.findByPk(record.id, { include: assistanceInclude() });
+  res.json(publicAssistance(updated));
+}));
+
+// Update Disbursement (CEO approves/rejects; Admin can disburse ONLY after CEO approval or edit pending/rejected orders)
+router.patch('/financial-assistance/:id', asyncRoute(async (req, res) => {
+  if (!['admin', 'ceo'].includes(req.user.role)) {
+    return fail(res, 403, 'Access denied. Only administrators or the CEO can update payment orders.');
+  }
+  const record = await ProgramAssistance.findByPk(req.params.id, { include: assistanceInclude() });
   if (!record) return fail(res, 404, 'Disbursement record not found.');
 
   const {
@@ -1971,11 +2140,56 @@ router.patch('/financial-assistance/:id', asyncRoute(async (req, res) => {
     disbursement_method: disbursementMethod,
     recipient_account: recipientAccount,
     reference_number: referenceNumber,
-    disbursed_by: disbursedBy
+    disbursed_by: disbursedBy,
+    approval_notes: approvalNotes
   } = req.body || {};
 
+  if (req.user.role === 'ceo') {
+    if (!['Approved', 'Rejected'].includes(status)) {
+      return fail(res, 422, 'CEO can mark a payment order as Approved or Rejected.');
+    }
+    await record.update({
+      status,
+      approvedById: req.user.id,
+      approvedAt: new Date(),
+      approvalNotes: approvalNotes !== undefined ? (String(approvalNotes).trim() || null) : record.approvalNotes
+    });
+    const amountText = `${Number(record.amount || 0).toLocaleString()} ${record.currency || 'RWF'}`;
+    await notifyRole(
+      'admin',
+      status === 'Approved' ? 'Payment Order Approved by CEO' : 'Payment Order Rejected by CEO',
+      `CEO ${req.user.name} ${status.toLowerCase()} the ${amountText} payment order for ${record.beneficiary?.name || 'recipient'}.`,
+      'assistance',
+      'support'
+    );
+    const updated = await ProgramAssistance.findByPk(record.id, { include: assistanceInclude() });
+    return res.json(publicAssistance(updated));
+  }
+
+  // Admin updates
   const updates = {};
-  if (status !== undefined && validText(status, 2, 50)) updates.status = status.trim();
+  if (status !== undefined) {
+    const cleanStatus = String(status).trim();
+    if (cleanStatus === 'Approved' || cleanStatus === 'Rejected') {
+      return fail(res, 403, 'Only the CEO can approve or reject payment orders.');
+    }
+    if (cleanStatus === 'Disbursed') {
+      if (record.status !== 'Approved' && record.status !== 'Disbursed') {
+        return fail(res, 403, 'CEO approval is required before sending or marking funds as Disbursed.');
+      }
+      updates.status = 'Disbursed';
+      updates.receivedConfirmed = true;
+      updates.confirmedAt = new Date();
+    } else if (cleanStatus === 'Pending CEO Approval') {
+      updates.status = 'Pending CEO Approval';
+      updates.approvedById = null;
+      updates.approvedAt = null;
+      updates.approvalNotes = null;
+    } else {
+      return fail(res, 422, 'Invalid status transition for administrator.');
+    }
+  }
+
   if (details !== undefined) updates.details = details?.trim() || null;
   if (supportType !== undefined && validText(supportType, 2, 100)) updates.supportType = supportType.trim();
   if (amount !== undefined && Number.isFinite(Number(amount)) && Number(amount) >= 0) updates.amount = Number(amount);
@@ -1986,11 +2200,28 @@ router.patch('/financial-assistance/:id', asyncRoute(async (req, res) => {
   if (referenceNumber !== undefined) updates.referenceNumber = String(referenceNumber).trim();
   if (disbursedBy !== undefined) updates.disbursedBy = String(disbursedBy).trim();
 
+  const wasDisbursed = record.status === 'Disbursed';
   await record.update(updates);
 
-  const updated = await ProgramAssistance.findByPk(record.id, {
-    include: [{ model: User, as: 'beneficiary', attributes: ['id', 'name', 'email', 'university'] }]
-  });
+  if (updates.status === 'Disbursed' && !wasDisbursed) {
+    await notifyUser(
+      record.beneficiaryId,
+      'Payment / Allowance Disbursed',
+      `Your ${record.supportType} of ${Number(record.amount || 0).toLocaleString()} ${record.currency || 'RWF'} via ${record.disbursementMethod} has been approved by the CEO and sent.`,
+      'assistance',
+      'support'
+    );
+  } else if (updates.status === 'Pending CEO Approval') {
+    await notifyRole(
+      'ceo',
+      'Payment Order Resubmitted for CEO Approval',
+      `${req.user.name} resubmitted the ${Number(record.amount || 0).toLocaleString()} ${record.currency || 'RWF'} payment order for ${record.beneficiary?.name || 'recipient'}.`,
+      'assistance',
+      'support'
+    );
+  }
+
+  const updated = await ProgramAssistance.findByPk(record.id, { include: assistanceInclude() });
   res.json(publicAssistance(updated));
 }));
 

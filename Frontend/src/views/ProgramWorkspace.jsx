@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import AcademicResultsSection from '../components/AcademicResultsSection';
 import ScholarAssistanceSection from '../components/ScholarAssistanceSection';
+import AdminAssistanceSection from '../components/AdminAssistanceSection';
 import TeacherMentorshipSection from '../components/TeacherMentorshipSection';
 import { exportAssistancePdf } from '../utils/pdfExports';
 import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
@@ -388,51 +389,59 @@ export default function ProgramWorkspace({
         : ['My Academic Results', 'Submit your semester modules (marks out of 100) and click any submitted row to inspect full details.'];
     }
     if (activeView === 'assistance' && !isScholar) {
-      return ['Financial Support & Requests', 'Record scholar disbursements across categories and respond to scholar support requests.'];
+      return isCeo
+        ? ['Financial Support & CEO Approvals', 'Review payment orders prepared by Administration for Scholars, Teachers, Mentors, and Staff, and approve or reject disbursements.']
+        : ['Financial Support & Payment Orders', 'Create and order money disbursements across Scholars, Teachers, Mentors, and Staff — subject to CEO approval.'];
     }
     return titles[activeView];
-  }, [activeView, isStaff, isScholar, isTeacher, userRole]);
+  }, [activeView, isStaff, isScholar, isTeacher, isCeo, userRole]);
+
+  const useCleanAssistanceShell = activeView === 'assistance' && !isScholar;
 
   return (
     <section className="mx-auto w-full min-w-0 max-w-7xl">
-      <div className="mb-4 sm:mb-6">
-        <p className="hidden sm:block text-[10px] font-black uppercase tracking-[0.12em] text-blue-800 dark:text-yellow-400 sm:text-xs sm:tracking-[0.2em]">
-          RISE HER · Generation Rise Foundation
-        </p>
-        <div className="sm:mt-2 flex flex-wrap items-end justify-between gap-2 sm:gap-4">
-          <div className="min-w-0">
-            <h1 className="text-xl font-black tracking-tight text-slate-900 dark:text-white sm:text-3xl">{title[0]}</h1>
-            <p className="hidden sm:block mt-2 max-w-2xl text-sm leading-relaxed text-slate-500 dark:text-slate-400">{title[1]}</p>
+      {!useCleanAssistanceShell && (
+        <>
+          <div className="mb-4 sm:mb-6">
+            <p className="hidden sm:block text-[10px] font-black uppercase tracking-[0.12em] text-blue-800 dark:text-yellow-400 sm:text-xs sm:tracking-[0.2em]">
+              RISE HER · Generation Rise Foundation
+            </p>
+            <div className="sm:mt-2 flex flex-wrap items-end justify-between gap-2 sm:gap-4">
+              <div className="min-w-0">
+                <h1 className="text-xl font-black tracking-tight text-slate-900 dark:text-white sm:text-3xl">{title[0]}</h1>
+                <p className="hidden sm:block mt-2 max-w-2xl text-sm leading-relaxed text-slate-500 dark:text-slate-400">{title[1]}</p>
+              </div>
+              <span className="hidden sm:inline-flex max-w-full rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-blue-900 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-200">
+                {isScholar ? 'Rise Her Scholar Workspace' : 'Generation Rise Foundation Workspace'}
+              </span>
+            </div>
           </div>
-          <span className="hidden sm:inline-flex max-w-full rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-blue-900 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-200">
-            {isScholar ? 'Rise Her Scholar Workspace' : 'Generation Rise Foundation Workspace'}
-          </span>
-        </div>
-      </div>
 
-      {/* Breadcrumb bar */}
-      <nav aria-label="Program breadcrumb" className="mb-4 sm:mb-6 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 sm:px-4 sm:py-3 dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-center gap-2 text-xs font-bold min-w-0">
-          <span className="text-slate-500 dark:text-slate-400">Program Suite</span>
-          <ChevronRight size={14} className="text-slate-300 dark:text-slate-600 shrink-0" />
-          <span className="text-blue-900 dark:text-yellow-400 truncate">
-            {availableViews.find((v) => v.id === activeView)?.label || 'Academic results'}
-          </span>
-        </div>
+          {/* Breadcrumb bar */}
+          <nav aria-label="Program breadcrumb" className="mb-4 sm:mb-6 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 sm:px-4 sm:py-3 dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center gap-2 text-xs font-bold min-w-0">
+              <span className="text-slate-500 dark:text-slate-400">Program Suite</span>
+              <ChevronRight size={14} className="text-slate-300 dark:text-slate-600 shrink-0" />
+              <span className="text-blue-900 dark:text-yellow-400 truncate">
+                {availableViews.find((v) => v.id === activeView)?.label || 'Academic results'}
+              </span>
+            </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          {onOpenSidebarLevels && (
-            <button
-              type="button"
-              onClick={onOpenSidebarLevels}
-              className="rise-link-pill"
-            >
-              <span>All Sections</span>
-              <ChevronRight size={13} />
-            </button>
-          )}
-        </div>
-      </nav>
+            <div className="flex items-center gap-2 shrink-0">
+              {onOpenSidebarLevels && (
+                <button
+                  type="button"
+                  onClick={onOpenSidebarLevels}
+                  className="rise-link-pill"
+                >
+                  <span>All Sections</span>
+                  <ChevronRight size={13} />
+                </button>
+              )}
+            </div>
+          </nav>
+        </>
+      )}
 
       {error && <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">{error}</div>}
       {notice && <div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">{notice}</div>}
@@ -480,6 +489,27 @@ export default function ProgramWorkspace({
           isLoading={isLoading}
           request={request}
           onReloadSupportRequests={loadSupportRequests}
+          onNotice={(message) => {
+            setError('');
+            setNotice(message);
+          }}
+          onError={(message) => {
+            setNotice('');
+            setError(message);
+          }}
+        />
+      ) : activeView === 'assistance' && !isScholar ? (
+        <AdminAssistanceSection
+          userRole={userRole}
+          currentUser={currentUser}
+          records={records}
+          supportRequests={supportRequests}
+          isLoading={isLoading}
+          isSaving={isSaving}
+          request={request}
+          onReload={loadData}
+          onChangeStatus={changeStatus}
+          onDownloadSupportAttachment={downloadSupportRequestAttachment}
           onNotice={(message) => {
             setError('');
             setNotice(message);

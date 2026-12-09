@@ -24,6 +24,7 @@ import models, {
   Notification,
   Cohort,
   ProgramAcademicResult,
+  ProgramAssistance,
   MentorshipSession
 } from './models.js';
 import {
@@ -606,6 +607,28 @@ const initApp = async () => {
             type: MentorshipSession.rawAttributes.liveSessionId.type,
             allowNull: true
           });
+        }
+      }
+
+      if (existingTables.has('program_assistance')) {
+        const paTableName = ProgramAssistance.getTableName();
+        const paTable = await qi.describeTable(paTableName);
+        const paAdditions = [
+          { column: 'recipient_group', attr: 'recipientGroup' },
+          { column: 'created_by_id', attr: 'createdById' },
+          { column: 'approved_by_id', attr: 'approvedById' },
+          { column: 'approved_at', attr: 'approvedAt' },
+          { column: 'approval_notes', attr: 'approvalNotes' }
+        ];
+        for (const { column, attr } of paAdditions) {
+          if (!paTable[column]) {
+            const spec = ProgramAssistance.rawAttributes[attr];
+            await qi.addColumn(paTableName, column, {
+              type: spec.type,
+              allowNull: spec.allowNull !== false,
+              ...(spec.defaultValue !== undefined ? { defaultValue: spec.defaultValue } : {})
+            });
+          }
         }
       }
 

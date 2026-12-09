@@ -159,7 +159,7 @@ export default function CeoDashboard({ currentUser, setCurrentView }) {
               <span>Chief Executive Office</span>
               <span className="opacity-50">•</span>
               <span className="inline-flex items-center gap-1 text-blue-100">
-                <Eye size={11} /> Read-Only Oversight
+                <Eye size={11} /> Executive Oversight &amp; Approvals
               </span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-black tracking-tight">
@@ -188,6 +188,32 @@ export default function CeoDashboard({ currentUser, setCurrentView }) {
           </div>
         </div>
       </div>
+
+      {/* Pending Payment Orders Alert for CEO Approval */}
+      {(financial.pending_approval_count || 0) > 0 && (
+        <div className="rounded-2xl border border-amber-300/80 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/30 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-slate-950">
+              <Wallet size={16} />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-black uppercase tracking-wider text-amber-900 dark:text-amber-300">
+                {financial.pending_approval_count} Payment Order{financial.pending_approval_count === 1 ? '' : 's'} Awaiting Your Approval
+              </p>
+              <p className="text-xs text-amber-800 dark:text-amber-200/90 truncate">
+                Total pending: {(financial.pending_approval_amount || 0).toLocaleString()} RWF across Scholars, Teachers, Mentors &amp; Staff
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate('assistance', '#/assistance')}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 px-4 py-2 text-xs font-black text-slate-950 shadow-sm transition shrink-0"
+          >
+            Review &amp; Approve <ArrowRight size={13} />
+          </button>
+        </div>
+      )}
 
       {/* Live Online Sessions Indicator (Monitor-only) */}
       {liveClasses.length > 0 && (
