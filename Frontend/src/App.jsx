@@ -33,6 +33,7 @@ import CollaboratorReportsView from './views/CollaboratorReportsView';
 const programWorkspaceViews = new Set([
   'academic-results',
   'friendly-weeks',
+  'courses',
   'mentorship',
   'assistance',
 ]);
@@ -121,7 +122,7 @@ export default function App() {
       'dashboard', 'lesson',
       'chat', 'profile', 'scholars', 'users',
       'curriculum', 'academic-results', 'friendly-weeks',
-      'mentorship', 'assistance', 'settings', 'cohorts', 'announcements', 'school-reports'
+      'courses', 'mentorship', 'assistance', 'settings', 'cohorts', 'announcements', 'school-reports'
     ];
     const validPillars = ['career', 'entrepreneur', 'english', 'life'];
     const validTaskTabs = ['due', 'completed'];
@@ -141,8 +142,8 @@ export default function App() {
           return;
         }
         if (view === 'live-classroom') {
-          setCurrentView('mentorship');
-          window.location.hash = '#/mentorship';
+          setCurrentView('courses');
+          window.location.hash = '#/courses';
           return;
         }
         if (view === 'programs' || view === 'reports') {
@@ -157,8 +158,8 @@ export default function App() {
           return;
         }
         if (view === 'catalog' || view === 'tasks' || view === 'grading' || view === 'curriculum') {
-          setCurrentView('mentorship');
-          window.location.hash = '#/mentorship';
+          setCurrentView('courses');
+          window.location.hash = '#/courses';
           return;
         }
         if (validViews.includes(view)) {
@@ -183,6 +184,11 @@ export default function App() {
 
   useEffect(() => {
     if (!isLoggedIn || userRole === 'mentor' || userRole === 'collaborator' || userRole === 'ceo') return;
+    if (currentView === 'mentorship') {
+      setCurrentView('courses');
+      window.location.hash = '#/courses';
+      return;
+    }
     if (userRole !== 'admin' && userRole !== 'teacher') {
       if (currentView === 'cohorts') {
         setCurrentView('dashboard');
@@ -193,9 +199,14 @@ export default function App() {
 
   useEffect(() => {
     if (!isLoggedIn || userRole !== 'ceo') return;
+    if (currentView === 'mentorship') {
+      setCurrentView('courses');
+      window.location.hash = '#/courses';
+      return;
+    }
     const allowedCeoViews = [
       'dashboard', 'cohorts', 'academic-results', 'friendly-weeks',
-      'mentorship', 'assistance', 'school-reports', 'announcements',
+      'courses', 'assistance', 'school-reports', 'announcements',
       'chat', 'profile', 'settings'
     ];
     if (!allowedCeoViews.includes(currentView)) {
@@ -215,6 +226,11 @@ export default function App() {
 
   useEffect(() => {
     if (!isLoggedIn || userRole !== 'mentor') return;
+    if (currentView === 'courses') {
+      setCurrentView('mentorship');
+      window.location.hash = '#/mentorship';
+      return;
+    }
     const allowedMentorViews = [
       'chat', 'profile', 'settings', 'announcements', 'scholars',
       'mentorship', 'lesson', 'live-room'
@@ -227,14 +243,19 @@ export default function App() {
 
   useEffect(() => {
     if (!isLoggedIn || userRole !== 'teacher') return;
+    if (currentView === 'mentorship') {
+      setCurrentView('courses');
+      window.location.hash = '#/courses';
+      return;
+    }
     const allowedTeacherViews = [
-      'dashboard', 'cohorts', 'mentorship', 'assistance',
+      'dashboard', 'cohorts', 'courses', 'assistance',
       'announcements', 'chat', 'profile', 'settings',
       'live-room', 'school-reports'
     ];
     if (!allowedTeacherViews.includes(currentView)) {
       const fallback = ['reports', 'academic-results', 'friendly-weeks'].includes(currentView)
-        ? 'mentorship'
+        ? 'courses'
         : 'dashboard';
       setCurrentView(fallback);
       window.location.hash = `#/${fallback}`;
@@ -361,8 +382,9 @@ export default function App() {
           currentUser={currentUser}
           onExit={() => {
             setActiveLiveSessionId(null);
-            setCurrentView('mentorship');
-            window.location.hash = '#/mentorship';
+            const returnView = userRole === 'mentor' ? 'mentorship' : 'courses';
+            setCurrentView(returnView);
+            window.location.hash = `#/${returnView}`;
           }}
         />
       </div>
@@ -407,7 +429,7 @@ export default function App() {
       items = [
         { id: 'dashboard', icon: Home, label: 'Hub' },
         { id: 'cohorts', icon: Layers, label: 'Cohorts' },
-        { id: 'mentorship', icon: HeartHandshake, label: 'Mentorship' },
+        { id: 'courses', icon: BookOpen, label: 'Courses' },
         { id: 'announcements', icon: Megaphone, label: 'Notices' },
         { id: 'chat', icon: MessageCircle, label: 'DMs' }
       ];
@@ -430,7 +452,7 @@ export default function App() {
         >
           {items.map((item) => {
             const isActive = currentView === item.id
-              || (item.id === 'mentorship' && currentView === 'lesson');
+              || ((item.id === 'courses' || item.id === 'mentorship') && currentView === 'lesson');
             return (
               <button
                 key={item.id}
@@ -516,7 +538,12 @@ export default function App() {
                   />
                 )}
                 {currentView === 'dashboard' && userRole === 'teacher' && (
-                  <TeacherDashboard currentUser={currentUser} setCurrentView={setCurrentView} key="teacher-dash" />
+                  <TeacherDashboard
+                    currentUser={currentUser}
+                    setCurrentView={setCurrentView}
+                    onJoinLiveSession={openLiveSession}
+                    key="teacher-dash"
+                  />
                 )}
                 {currentView === 'dashboard' && userRole === 'ceo' && (
                   <CeoDashboard currentUser={currentUser} setCurrentView={setCurrentView} key="ceo-dash" />
@@ -570,6 +597,7 @@ export default function App() {
                     onSelectTab={setSettingsTab}
                     setCurrentView={setCurrentView}
                     isDarkMode={isDarkMode}
+                    setIsDarkMode={setIsDarkMode}
                     key="settings"
                   />
                 )}

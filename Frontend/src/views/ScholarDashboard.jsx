@@ -475,24 +475,24 @@ export default function ScholarDashboard({ currentUser, setCurrentView, onJoinLi
             </button>
           </div>
 
-          {/* Mentorship & Live Online Classes Card */}
+          {/* Courses & Live Online Classes Card */}
           <div className="bg-gradient-to-br from-blue-900 to-blue-950 dark:from-slate-900 dark:to-slate-950 p-6 rounded-[24px] text-white border border-transparent dark:border-slate-800 shadow-md space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-base font-black">Mentorship &amp; Live Classes</h3>
+              <h3 className="text-base font-black">Courses &amp; Live Classes</h3>
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/20 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-300 border border-emerald-400/30">
                 Live Ready
               </span>
             </div>
             <p className="hidden sm:block text-blue-200 dark:text-slate-300 text-xs font-medium leading-relaxed">
-              Join scheduled online live classrooms, access reference materials, and submit assignments directly in your Mentorship workspace.
+              Join scheduled online live classrooms, access reference materials, and submit assignments directly in your Courses workspace.
             </p>
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => navigate('mentorship')}
+                onClick={() => navigate('courses')}
                 className="rise-btn-gold px-4 py-2.5 font-bold rounded-xl text-[11px] uppercase tracking-widest inline-flex items-center gap-1.5"
               >
-                <ArrowRight size={14} /> Open Mentorship
+                <ArrowRight size={14} /> Open Courses
               </button>
               <button
                 type="button"

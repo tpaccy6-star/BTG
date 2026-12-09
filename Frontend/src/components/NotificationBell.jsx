@@ -127,13 +127,14 @@ export default function NotificationBell({ setCurrentView, isDarkMode }) {
     setIsOpen(false);
 
     if (item.type === 'live_session' || item.link?.startsWith('#/live/')) {
-      window.location.hash = item.link || '#/mentorship';
+      window.location.hash = item.link || '#/courses';
     } else if ((item.type === 'school_report' || item.link === '#/school-reports') && setCurrentView) {
       setCurrentView('school-reports');
       window.location.hash = '#/school-reports';
-    } else if (item.type === 'mentorship' && setCurrentView) {
-      setCurrentView('mentorship');
-      window.location.hash = item.link || '#/mentorship';
+    } else if ((item.type === 'mentorship' || item.link === '#/courses' || item.link === '#/mentorship') && setCurrentView) {
+      const targetView = item.link === '#/mentorship' ? 'mentorship' : 'courses';
+      setCurrentView(targetView);
+      window.location.hash = item.link || `#/${targetView}`;
     } else if (item.type === 'message' && setCurrentView) {
       setCurrentView('chat');
       window.location.hash = '#/chat';

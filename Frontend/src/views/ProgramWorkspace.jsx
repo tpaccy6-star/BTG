@@ -19,7 +19,7 @@ import {
 const views = [
   { id: 'academic-results', label: 'Academic results', icon: BookOpen },
   { id: 'friendly-weeks', label: 'Friendly Weeks', icon: Users },
-  { id: 'mentorship', label: 'Mentorship', icon: MessageCircle },
+  { id: 'courses', label: 'Courses', icon: BookOpen },
   { id: 'assistance', label: 'Support & assistance', icon: HeartHandshake },
 ];
 
@@ -32,7 +32,8 @@ const endpoints = {
 const titles = {
   'academic-results': ['Academic results', 'Record multi-module transcripts with marks out of 100, credits per module, weighted averages, and filtered reports.'],
   'friendly-weeks': ['Friendly Weeks', 'Automatic weekly cohort pairings every Monday — every scholar pairs with all cohort peers before any pair repeats, with no manual confirmation required.'],
-  mentorship: ['Mentorship', 'Guided mentorship modules, tasks, and mentoring plans.'],
+  courses: ['Courses', 'Access scheduled online and face-to-face courses, join live classrooms, review materials, and submit assignments.'],
+  mentorship: ['Mentorship', 'Schedule and host online mentorship sessions with your assigned mentees, share materials, track attendance, and give assignment feedback.'],
   assistance: ['Support & Assistance', 'View support totals by category, inspect transaction timelines, and request assistance when needed.'],
 };
 
@@ -129,18 +130,18 @@ export default function ProgramWorkspace({
   const availableViews = useMemo(() => {
     if (userRole === 'teacher') {
       return [
-        { id: 'mentorship', label: 'Mentorship', icon: MessageCircle },
+        { id: 'courses', label: 'Courses', icon: BookOpen },
         { id: 'assistance', label: 'Allowance', icon: HeartHandshake },
       ];
     }
     if (userRole === 'mentor') {
       return [
-        { id: 'mentorship', label: 'Mentorship', icon: MessageCircle },
+        { id: 'mentorship', label: 'Mentorship', icon: HeartHandshake },
       ];
     }
     return views;
   }, [userRole]);
-  const defaultView = isTeacher || userRole === 'mentor' ? 'mentorship' : 'academic-results';
+  const defaultView = isTeacher ? 'courses' : userRole === 'mentor' ? 'mentorship' : 'academic-results';
   const activeView = availableViews.some((view) => view.id === currentView) ? currentView : defaultView;
   const isScholar = userRole === 'scholar' || userRole === 'beneficiary';
   const isCeo = userRole === 'ceo';
@@ -184,7 +185,7 @@ export default function ProgramWorkspace({
   }, [request]);
 
   const loadData = useCallback(async () => {
-    if (activeView === 'mentorship') {
+    if (activeView === 'mentorship' || activeView === 'courses') {
       setIsLoading(false);
       setRecords([]);
       return;
@@ -360,8 +361,14 @@ export default function ProgramWorkspace({
     if (activeView === 'assistance' && isTeacher) {
       return ['Allowance', 'Track scholar allowances, living stipends, and educational disbursements across campuses.'];
     }
-    if (activeView === 'mentorship' && isTeacher) {
-      return ['Mentorship', 'Plan online and face-to-face mentorship sessions across cohorts, upload materials, track attendance, and give assignment feedback.'];
+    if (activeView === 'courses' && isTeacher) {
+      return ['Courses', 'Plan online and face-to-face courses across cohorts, upload materials, track attendance, and give assignment feedback.'];
+    }
+    if (activeView === 'courses' && !isScholar) {
+      return ['Courses', 'Oversee online and face-to-face courses across cohorts, upload materials, track attendance, and review assignment feedback.'];
+    }
+    if (activeView === 'mentorship' && userRole === 'mentor') {
+      return ['Mentorship', 'Schedule and host online mentorship sessions with your assigned mentees, upload materials, track attendance, and share feedback.'];
     }
     if (activeView === 'academic-results') {
       return isStaff
@@ -372,7 +379,7 @@ export default function ProgramWorkspace({
       return ['Financial Support & Requests', 'Record scholar disbursements across categories and respond to scholar support requests.'];
     }
     return titles[activeView];
-  }, [activeView, isStaff, isScholar, isTeacher]);
+  }, [activeView, isStaff, isScholar, isTeacher, userRole]);
 
   return (
     <section className="mx-auto w-full min-w-0 max-w-7xl">
@@ -418,7 +425,7 @@ export default function ProgramWorkspace({
       {error && <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">{error}</div>}
       {notice && <div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">{notice}</div>}
 
-      {activeView === 'mentorship' ? (
+      {activeView === 'mentorship' || activeView === 'courses' ? (
         <TeacherMentorshipSection
           userRole={userRole}
           currentUser={currentUser}

@@ -23,7 +23,7 @@ export default function Header({
   const initials = currentUser?.initials || name.slice(0, 2).toUpperCase();
   const detailLabel = currentUser?.yearLevel || 'Active Participant';
   const viewLabel = ({
-    dashboard: 'Dashboard',
+    dashboard: userRole === 'teacher' ? 'Global Hub' : userRole === 'ceo' ? 'Executive Overview' : 'Dashboard',
     lesson: 'Lesson desk',
     chat: 'Messages',
     profile: 'My profile',
@@ -35,7 +35,8 @@ export default function Header({
     settings: 'Settings & system',
     'academic-results': 'Academic results',
     'friendly-weeks': 'Friendly Weeks',
-    mentorship: 'Mentorship',
+    courses: 'Courses',
+    mentorship: userRole === 'mentor' ? 'Mentorship' : 'Courses',
     'school-reports': 'School reports',
     assistance: userRole === 'teacher' ? 'Allowance' : 'Support & assistance',
   })[currentView] || roleName;

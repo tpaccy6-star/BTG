@@ -162,7 +162,7 @@ export default function AdminDashboard({
             Platform Operations
           </h1>
           <p className="hidden sm:block text-slate-500 dark:text-slate-400 font-medium text-sm mt-1">
-            Live program metrics, scholar support tracking, mentorship oversight, and account management.
+            Live program metrics, scholar support tracking, courses oversight, and account management.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 self-start md:self-auto">
@@ -259,11 +259,11 @@ export default function AdminDashboard({
 
         <button
           type="button"
-          onClick={() => navigate('mentorship', '#/mentorship')}
+          onClick={() => navigate('courses', '#/courses')}
           className="text-left bg-white dark:bg-slate-900 p-4 rounded-[20px] border border-slate-100 dark:border-slate-800 shadow-sm hover:border-blue-300 dark:hover:border-slate-700 transition"
         >
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Mentorship</span>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Courses</span>
             <Video size={14} className="text-indigo-600 dark:text-indigo-400" />
           </div>
           <p className="mt-2 text-xl sm:text-2xl font-black text-slate-900 dark:text-white tabular-nums">
@@ -470,7 +470,7 @@ export default function AdminDashboard({
                 { label: 'Manage Users', icon: Users, view: 'settings', hash: '#/settings/users', tab: 'users' },
                 { label: 'Cohorts', icon: Layers, view: 'cohorts', hash: '#/cohorts' },
                 { label: 'School Reports', icon: Building2, view: 'school-reports', hash: '#/school-reports' },
-                { label: 'Mentorship & Live', icon: Video, view: 'mentorship', hash: '#/mentorship' },
+                { label: 'Courses & Live', icon: Video, view: 'courses', hash: '#/courses' },
                 { label: 'Academic Results', icon: BookOpen, view: 'academic-results', hash: '#/academic-results' },
                 { label: 'Friendly Weeks', icon: Sparkles, view: 'friendly-weeks', hash: '#/friendly-weeks' },
                 { label: 'Support & Funds', icon: HeartHandshake, view: 'assistance', hash: '#/assistance' },

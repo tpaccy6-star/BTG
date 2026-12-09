@@ -160,7 +160,7 @@ export default function CeoDashboard({ currentUser, setCurrentView }) {
               Welcome, {currentUser?.name || 'CEO'}
             </h1>
             <p className="text-xs sm:text-sm text-blue-100/80 max-w-2xl font-medium leading-relaxed">
-              Organization-wide visibility into scholar impact, financial disbursements, cohorts, mentorship programs, and partner school volunteering reports.
+              Organization-wide visibility into scholar impact, financial disbursements, cohorts, courses, and partner school volunteering reports.
             </p>
           </div>
 
@@ -192,7 +192,7 @@ export default function CeoDashboard({ currentUser, setCurrentView }) {
             </span>
             <div className="min-w-0">
               <p className="text-xs font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
-                {liveClasses.length} Live Online Mentorship Session{liveClasses.length === 1 ? '' : 's'} Active Now
+                {liveClasses.length} Live Online Session{liveClasses.length === 1 ? '' : 's'} Active Now
               </p>
               <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
                 {liveClasses.map((s) => `${s.title} (${s.mentor_name})`).join(' · ')}
@@ -201,10 +201,10 @@ export default function CeoDashboard({ currentUser, setCurrentView }) {
           </div>
           <button
             type="button"
-            onClick={() => navigate('mentorship', '#/mentorship')}
+            onClick={() => navigate('courses', '#/courses')}
             className="inline-flex items-center gap-1.5 rounded-xl bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 px-3.5 py-2 text-xs font-bold text-emerald-800 dark:text-emerald-300 hover:border-emerald-400 transition shrink-0"
           >
-            View Mentorship <ArrowRight size={13} />
+            View Courses <ArrowRight size={13} />
           </button>
         </div>
       )}
@@ -285,11 +285,11 @@ export default function CeoDashboard({ currentUser, setCurrentView }) {
 
         <button
           type="button"
-          onClick={() => navigate('mentorship', '#/mentorship')}
+          onClick={() => navigate('courses', '#/courses')}
           className="text-left bg-white dark:bg-slate-900 p-4 rounded-[20px] border border-slate-100 dark:border-slate-800 shadow-sm hover:border-blue-300 dark:hover:border-slate-700 transition"
         >
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Mentorship</span>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Courses</span>
             <Video size={14} className="text-indigo-600 dark:text-indigo-400" />
           </div>
           <p className="mt-2 text-xl sm:text-2xl font-black text-slate-900 dark:text-white tabular-nums">
@@ -559,7 +559,7 @@ export default function CeoDashboard({ currentUser, setCurrentView }) {
                 { label: 'School Reports', icon: Building2, view: 'school-reports', hash: '#/school-reports' },
                 { label: 'Financial Support', icon: Wallet, view: 'assistance', hash: '#/assistance' },
                 { label: 'Academic Results', icon: BookOpen, view: 'academic-results', hash: '#/academic-results' },
-                { label: 'Mentorship', icon: Video, view: 'mentorship', hash: '#/mentorship' },
+                { label: 'Courses', icon: Video, view: 'courses', hash: '#/courses' },
                 { label: 'Friendly Weeks', icon: Users, view: 'friendly-weeks', hash: '#/friendly-weeks' },
                 { label: 'Broadcasts', icon: Megaphone, view: 'announcements', hash: '#/announcements' },
                 { label: 'Leadership Chat', icon: MessageCircle, view: 'chat', hash: '#/chat' }

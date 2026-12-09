@@ -306,17 +306,17 @@ export async function dispatchFaceToFaceClassEmail(session) {
   }
 
   const cfg = resolveSmtpConfig();
-  const portalUrl = `${cfg.frontendUrl}/#/mentorship`;
+  const portalUrl = `${cfg.frontendUrl}/#/courses`;
   const whenLabel = session.scheduledAt
     ? new Date(session.scheduledAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })
     : 'Date & time TBA';
 
-  const subject = `Class Scheduled (In-Person): ${session.programName} — ${session.title}`;
+  const subject = `Course Scheduled (In-Person): ${session.programName} — ${session.title}`;
   const text =
     `Hello,\n\n` +
-    `A new face-to-face mentorship class has been scheduled.\n\n` +
-    `Program: ${session.programName}\n` +
-    `Class: ${session.title}\n` +
+    `A new face-to-face course has been scheduled.\n\n` +
+    `Course: ${session.programName}\n` +
+    `Topic: ${session.title}\n` +
     `Facilitator: ${session.mentorName}\n` +
     `Venue: ${session.venue || 'TBA'}\n` +
     `Date & Time: ${whenLabel}\n` +
@@ -325,7 +325,7 @@ export async function dispatchFaceToFaceClassEmail(session) {
     `— Rise Her · Generation Rise Foundation`;
 
   const html = renderRiseHerEmail({
-    badge: 'Face-to-Face Class',
+    badge: 'Face-to-Face Course',
     heading: `${session.programName} — ${session.title}`,
     intro: `Facilitated by ${session.mentorName}`,
     details: [
@@ -406,10 +406,19 @@ export async function dispatchOnlineSessionReminder(session, reminderType = 'sch
       })
     : 'Scheduled time TBA';
 
-  const liveHash = session.liveSessionId ? `#/live/${session.liveSessionId}` : '#/mentorship';
+  const creator = session.createdById
+    ? await User.findByPk(session.createdById, { attributes: ['id', 'role'] }).catch(() => null)
+    : null;
+  const isMentorSession = creator?.role === 'mentor';
+  const kindTitle = isMentorSession ? 'Online Mentorship' : 'Online Course';
+  const kindLower = isMentorSession ? 'online mentorship session' : 'online course';
+  const portalSection = isMentorSession ? 'Mentorship' : 'Courses';
+  const fallbackHash = isMentorSession ? '#/mentorship' : '#/courses';
+
+  const liveHash = session.liveSessionId ? `#/live/${session.liveSessionId}` : fallbackHash;
   const liveUrl = `${cfg.frontendUrl}/${liveHash}`;
 
-  let badge = 'Online Class Scheduled';
+  let badge = `${kindTitle} Scheduled`;
   let subject = '';
   let notifTitle = '';
   let intro = '';
@@ -417,23 +426,23 @@ export async function dispatchOnlineSessionReminder(session, reminderType = 'sch
   let note = 'Automatic email reminders will be sent 1 day before the class and at the exact start time.';
 
   if (reminderType === 'day_before') {
-    badge = 'Tomorrow · Class Reminder';
+    badge = `Tomorrow · ${isMentorSession ? 'Mentorship' : 'Course'} Reminder`;
     subject = `Reminder (Tomorrow): ${session.programName} — ${session.title}`;
-    notifTitle = `Online Mentorship Tomorrow: ${session.title}`;
-    intro = 'This is your 1-day reminder for tomorrow’s online mentorship class.';
+    notifTitle = `${kindTitle} Tomorrow: ${session.title}`;
+    intro = `This is your 1-day reminder for tomorrow’s ${kindLower}.`;
     note = 'Log in early to review reference materials and test your audio/camera.';
   } else if (reminderType === 'exact_time') {
     badge = 'Starting Now';
     subject = `Starting Now: ${session.programName} — ${session.title}`;
-    notifTitle = `Online Mentorship Starting Now: ${session.title}`;
-    intro = 'Your online mentorship live class is starting now!';
+    notifTitle = `${kindTitle} Starting Now: ${session.title}`;
+    intro = `Your ${kindLower} live class is starting now!`;
     ctaLabel = 'Join Live Class Now';
-    note = 'Click the button above or open Rise Her → Program Suite → Mentorship to join.';
+    note = `Click the button above or open Rise Her → Program Suite → ${portalSection} to join.`;
   } else {
-    badge = 'New Online Class';
-    subject = `New Online Class Scheduled: ${session.programName} — ${session.title}`;
-    notifTitle = `Online Mentorship Scheduled: ${session.title}`;
-    intro = `${session.mentorName} has scheduled a new online mentorship live class for you.`;
+    badge = `New ${kindTitle}`;
+    subject = `New ${kindTitle} Scheduled: ${session.programName} — ${session.title}`;
+    notifTitle = `${kindTitle} Scheduled: ${session.title}`;
+    intro = `${session.mentorName} has scheduled a new ${kindLower} live class for you.`;
   }
 
   const text =

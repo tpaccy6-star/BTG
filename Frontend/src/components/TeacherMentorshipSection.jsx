@@ -37,11 +37,11 @@ const buttonClass =
 const quietButtonClass =
   'inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:border-blue-300 hover:text-blue-900 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200';
 
-const initialForm = (mentorName = '') => ({
+const initialForm = (mentorName = '', isMentor = false) => ({
   program_name: '',
   title: '',
   mentor_name: mentorName,
-  delivery_mode: 'face_to_face',
+  delivery_mode: isMentor ? 'online' : 'face_to_face',
   venue: '',
   scheduled_at: '',
   goal: '',
@@ -90,9 +90,9 @@ export default function TeacherMentorshipSection({
   const [launchingId, setLaunchingId] = useState(null);
   const [copiedId, setCopiedId] = useState(null);
 
-  const [modeFilter, setModeFilter] = useState('all'); // 'all' | 'face_to_face' | 'online'
+  const [modeFilter, setModeFilter] = useState(isMentor ? 'online' : 'all'); // 'all' | 'face_to_face' | 'online'
   const [showCreateForm, setShowCreateForm] = useState(false);
-  const [form, setForm] = useState(() => initialForm(currentUser?.name || ''));
+  const [form, setForm] = useState(() => initialForm(currentUser?.name || '', isMentor));
   const [initialRefFiles, setInitialRefFiles] = useState([]);
   const [initialAssignmentFile, setInitialAssignmentFile] = useState(null);
 
@@ -118,11 +118,18 @@ export default function TeacherMentorshipSection({
         setAllScholars(Array.isArray(scholarList) ? scholarList : []);
       }
     } catch (err) {
-      onError?.(err.message || 'Could not load mentorship sessions.');
+      onError?.(err.message || (isMentor ? 'Could not load mentorship sessions.' : 'Could not load courses.'));
     } finally {
       setLoading(false);
     }
   }, [canManage, isMentor, onError, request]);
+
+  useEffect(() => {
+    if (isMentor) {
+      setModeFilter('online');
+      setForm((prev) => (prev.delivery_mode === 'online' ? prev : { ...prev, delivery_mode: 'online', venue: '' }));
+    }
+  }, [isMentor]);
 
   useEffect(() => {
     loadAll();
@@ -278,20 +285,26 @@ export default function TeacherMentorshipSection({
     onError?.('');
     onNotice?.('');
 
+    const effectiveMode = isMentor ? 'online' : form.delivery_mode;
+
     if (!form.program_name.trim()) {
-      onError?.('Please enter a Program Name.');
+      onError?.(isMentor ? 'Please enter a Mentorship Program / Focus.' : 'Please enter a Course Name.');
       return;
     }
     if (!form.cohort_ids.length && !form.scholar_ids.length) {
-      onError?.('Please select at least one cohort or scholar.');
+      onError?.(isMentor ? 'Please select at least one assigned mentee.' : 'Please select at least one cohort or scholar.');
       return;
     }
-    if (form.delivery_mode === 'face_to_face' && !form.venue.trim()) {
-      onError?.('Please enter the venue / place for this face-to-face session.');
+    if (effectiveMode === 'face_to_face' && !form.venue.trim()) {
+      onError?.('Please enter the venue / place for this face-to-face course.');
       return;
     }
-    if (form.delivery_mode === 'online' && !form.scheduled_at) {
-      onError?.('Please select a date & time for this online mentorship session so automatic email reminders can be scheduled.');
+    if (effectiveMode === 'online' && !form.scheduled_at) {
+      onError?.(
+        isMentor
+          ? 'Please select a date & time for this online mentorship session so automatic email reminders can be scheduled.'
+          : 'Please select a date & time for this online course so automatic email reminders can be scheduled.'
+      );
       return;
     }
 
@@ -300,13 +313,13 @@ export default function TeacherMentorshipSection({
       const payload = {
         program_name: form.program_name.trim(),
         title: form.title.trim() || form.program_name.trim(),
-        mentor_name: form.mentor_name.trim() || currentUser?.name || 'Rise Her Teacher',
-        delivery_mode: form.delivery_mode,
-        venue: form.delivery_mode === 'online' ? null : form.venue.trim(),
+        mentor_name: form.mentor_name.trim() || currentUser?.name || (isMentor ? 'Rise Her Mentor' : 'Rise Her Teacher'),
+        delivery_mode: effectiveMode,
+        venue: effectiveMode === 'online' ? null : form.venue.trim(),
         scheduled_at: form.scheduled_at ? new Date(form.scheduled_at).toISOString() : null,
         goal: form.goal.trim(),
         notes: form.notes.trim(),
-        cohort_ids: form.cohort_ids,
+        cohort_ids: isMentor ? [] : form.cohort_ids,
         scholar_ids: form.scholar_ids,
         has_assignment: form.has_assignment,
         assignment_title: form.has_assignment ? form.assignment_title.trim() : '',
@@ -347,18 +360,20 @@ export default function TeacherMentorshipSection({
       }
 
       onNotice?.(
-        form.delivery_mode === 'online'
-          ? 'Online mentorship plan created! Selected scholars were notified and automatic email reminders (1 day before & exact time) are scheduled.'
-          : 'Face-to-face mentorship plan created successfully.'
+        isMentor
+          ? 'Online mentorship session scheduled! Selected mentees were notified and automatic email reminders (1 day before & exact time) are scheduled.'
+          : effectiveMode === 'online'
+            ? 'Online course created! Selected scholars were notified and automatic email reminders (1 day before & exact time) are scheduled.'
+            : 'Face-to-face course created successfully.'
       );
-      setForm(initialForm(currentUser?.name || ''));
+      setForm(initialForm(currentUser?.name || '', isMentor));
       setInitialRefFiles([]);
       setInitialAssignmentFile(null);
       setShowCreateForm(false);
       setExpandedSessionId(created.id);
       await loadAll();
     } catch (err) {
-      onError?.(err.message || 'Could not create mentorship plan.');
+      onError?.(err.message || (isMentor ? 'Could not schedule mentorship session.' : 'Could not create course.'));
     } finally {
       setSaving(false);
     }
@@ -496,7 +511,7 @@ export default function TeacherMentorshipSection({
       notes: draft[s.id]?.notes || ''
     }));
     if (!records.length) {
-      onError?.('No scholars are assigned to this mentorship session.');
+      onError?.(isMentor ? 'No mentees are assigned to this mentorship session.' : 'No scholars are assigned to this course.');
       return;
     }
     setSaving(true);
@@ -541,7 +556,7 @@ export default function TeacherMentorshipSection({
           assignment_max_score: Number(draft.max_score) || 100
         })
       });
-      onNotice?.('Assignment added to mentorship session.');
+      onNotice?.(isMentor ? 'Assignment added to mentorship session.' : 'Assignment added to course.');
       await loadAll();
     } catch (err) {
       onError?.(err.message || 'Could not save assignment details.');
@@ -605,25 +620,31 @@ export default function TeacherMentorshipSection({
         method: 'PATCH',
         body: JSON.stringify({ status })
       });
-      onNotice?.(`Mentorship session marked as ${status}.`);
+      onNotice?.(`${isMentor ? 'Mentorship session' : 'Course'} marked as ${status}.`);
       await loadAll();
     } catch (err) {
-      onError?.(err.message || 'Could not update session status.');
+      onError?.(err.message || `Could not update ${isMentor ? 'session' : 'course'} status.`);
     } finally {
       setSaving(false);
     }
   };
 
   const deleteSession = async (sessionId) => {
-    if (!window.confirm('Delete this mentorship session and its uploaded materials?')) return;
+    if (
+      !window.confirm(
+        isMentor
+          ? 'Delete this mentorship session and its uploaded materials?'
+          : 'Delete this course and its uploaded materials?'
+      )
+    ) return;
     setSaving(true);
     try {
       await request(`/api/program/mentorship-sessions/${sessionId}`, { method: 'DELETE' });
-      onNotice?.('Mentorship session deleted.');
+      onNotice?.(isMentor ? 'Mentorship session deleted.' : 'Course deleted.');
       if (expandedSessionId === sessionId) setExpandedSessionId(null);
       await loadAll();
     } catch (err) {
-      onError?.(err.message || 'Could not delete mentorship session.');
+      onError?.(err.message || (isMentor ? 'Could not delete mentorship session.' : 'Could not delete course.'));
     } finally {
       setSaving(false);
     }
@@ -648,9 +669,10 @@ export default function TeacherMentorshipSection({
   };
 
   const filteredSessions = useMemo(() => {
+    if (isMentor) return sessions.filter((s) => s.delivery_mode === 'online');
     if (modeFilter === 'all') return sessions;
     return sessions.filter((s) => s.delivery_mode === modeFilter);
-  }, [modeFilter, sessions]);
+  }, [isMentor, modeFilter, sessions]);
 
   const activeLiveSessions = useMemo(
     () => sessions.filter((s) => s.delivery_mode === 'online' && s.live_room_status === 'LIVE'),
@@ -703,34 +725,47 @@ export default function TeacherMentorshipSection({
               className={buttonClass}
             >
               <Plus size={15} />
-              <span>{showCreateForm ? 'Close Form' : 'Create Mentorship Plan'}</span>
+              <span>
+                {showCreateForm
+                  ? 'Close Form'
+                  : isMentor
+                    ? 'Schedule Online Mentorship'
+                    : 'Create Course'}
+              </span>
             </button>
           )}
         </div>
 
-        <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-1">
-          {[
-            { id: 'all', label: `All (${sessions.length})` },
-            { id: 'face_to_face', label: `Face-to-Face (${sessions.filter((s) => s.delivery_mode === 'face_to_face').length})` },
-            { id: 'online', label: `Online (${sessions.filter((s) => s.delivery_mode === 'online').length})` }
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setModeFilter(tab.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                modeFilter === tab.id
-                  ? 'bg-blue-900 text-white dark:bg-yellow-400 dark:text-slate-950'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+        {isMentor ? (
+          <div className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 px-3 py-1.5 text-xs font-bold text-indigo-800 dark:text-indigo-300">
+            <Video size={13} />
+            <span>Online Mentorship Only ({filteredSessions.length})</span>
+          </div>
+        ) : (
+          <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-1">
+            {[
+              { id: 'all', label: `All (${sessions.length})` },
+              { id: 'face_to_face', label: `Face-to-Face (${sessions.filter((s) => s.delivery_mode === 'face_to_face').length})` },
+              { id: 'online', label: `Online (${sessions.filter((s) => s.delivery_mode === 'online').length})` }
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setModeFilter(tab.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                  modeFilter === tab.id
+                    ? 'bg-blue-900 text-white dark:bg-yellow-400 dark:text-slate-950'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
-      {/* Create Mentorship Plan Form (Teacher/Staff) */}
+      {/* Create Course / Online Mentorship Form */}
       {canManage && showCreateForm && (
         <form
           onSubmit={handleCreateSession}
@@ -738,72 +773,81 @@ export default function TeacherMentorshipSection({
         >
           <div className="border-b border-slate-100 dark:border-slate-800 pb-3">
             <h2 className="text-base font-black text-slate-900 dark:text-white">
-              Create New Mentorship Plan
+              {isMentor ? 'Schedule New Online Mentorship' : 'Create New Course'}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Choose Face-to-Face or Online, select one or multiple cohorts, upload reference materials, and optionally attach an assignment.
+              {isMentor
+                ? 'Schedule a live online mentorship session with your assigned mentee(s), upload reference materials, and optionally attach an assignment.'
+                : 'Choose Face-to-Face or Online, select one or multiple cohorts, upload reference materials, and optionally attach an assignment.'}
             </p>
           </div>
 
-          {/* Delivery Mode Selector */}
-          <div className="space-y-2">
-            <span className="block text-xs font-bold text-slate-600 dark:text-slate-300">
-              Mentorship Format *
-            </span>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => setForm((p) => ({ ...p, delivery_mode: 'face_to_face' }))}
-                className={`p-4 rounded-2xl border text-left transition-all flex items-start gap-3 ${
-                  form.delivery_mode === 'face_to_face'
-                    ? 'border-blue-900 bg-blue-50/70 dark:border-yellow-400 dark:bg-blue-950/30 ring-2 ring-blue-900/15'
-                    : 'border-slate-200 dark:border-slate-700 hover:border-blue-300'
-                }`}
-              >
-                <span className="p-2.5 rounded-xl bg-blue-900 text-yellow-400 shrink-0">
-                  <MapPin size={18} />
-                </span>
-                <div>
-                  <span className="block text-sm font-black text-slate-900 dark:text-white">
-                    Face-to-Face (Offline)
+          {/* Delivery Mode Selector (Teachers / Admins only — Mentors are strictly Online) */}
+          {!isMentor && (
+            <div className="space-y-2">
+              <span className="block text-xs font-bold text-slate-600 dark:text-slate-300">
+                Course Format *
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setForm((p) => ({ ...p, delivery_mode: 'face_to_face' }))}
+                  className={`p-4 rounded-2xl border text-left transition-all flex items-start gap-3 ${
+                    form.delivery_mode === 'face_to_face'
+                      ? 'border-blue-900 bg-blue-50/70 dark:border-yellow-400 dark:bg-blue-950/30 ring-2 ring-blue-900/15'
+                      : 'border-slate-200 dark:border-slate-700 hover:border-blue-300'
+                  }`}
+                >
+                  <span className="p-2.5 rounded-xl bg-blue-900 text-yellow-400 shrink-0">
+                    <MapPin size={18} />
                   </span>
-                  <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    Specify physical venue, upload reference materials, take attendance &amp; optional assignment.
-                  </span>
-                </div>
-              </button>
+                  <div>
+                    <span className="block text-sm font-black text-slate-900 dark:text-white">
+                      Face-to-Face (Offline)
+                    </span>
+                    <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      Specify physical venue, upload reference materials, take attendance &amp; optional assignment.
+                    </span>
+                  </div>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => setForm((p) => ({ ...p, delivery_mode: 'online', venue: '' }))}
-                className={`p-4 rounded-2xl border text-left transition-all flex items-start gap-3 ${
-                  form.delivery_mode === 'online'
-                    ? 'border-blue-900 bg-blue-50/70 dark:border-yellow-400 dark:bg-blue-950/30 ring-2 ring-blue-900/15'
-                    : 'border-slate-200 dark:border-slate-700 hover:border-blue-300'
-                }`}
-              >
-                <span className="p-2.5 rounded-xl bg-indigo-600 text-white shrink-0">
-                  <Video size={18} />
-                </span>
-                <div>
-                  <span className="block text-sm font-black text-slate-900 dark:text-white">
-                    Online Session
+                <button
+                  type="button"
+                  onClick={() => setForm((p) => ({ ...p, delivery_mode: 'online', venue: '' }))}
+                  className={`p-4 rounded-2xl border text-left transition-all flex items-start gap-3 ${
+                    form.delivery_mode === 'online'
+                      ? 'border-blue-900 bg-blue-50/70 dark:border-yellow-400 dark:bg-blue-950/30 ring-2 ring-blue-900/15'
+                      : 'border-slate-200 dark:border-slate-700 hover:border-blue-300'
+                  }`}
+                >
+                  <span className="p-2.5 rounded-xl bg-indigo-600 text-white shrink-0">
+                    <Video size={18} />
                   </span>
-                  <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    Integrated Live Video Classroom (camera, mic, screen share, chat &amp; reactions), automatic email reminders, materials, attendance &amp; assignment.
-                  </span>
-                </div>
-              </button>
+                  <div>
+                    <span className="block text-sm font-black text-slate-900 dark:text-white">
+                      Online Course
+                    </span>
+                    <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      Integrated Live Video Classroom (camera, mic, screen share, chat &amp; reactions), automatic email reminders, materials, attendance &amp; assignment.
+                    </span>
+                  </div>
+                </button>
+              </div>
             </div>
-          </div>
+          )}
 
-          {form.delivery_mode === 'online' && (
+          {(isMentor || form.delivery_mode === 'online') && (
             <div className="rounded-xl border border-indigo-200 dark:border-indigo-800/70 bg-indigo-50/80 dark:bg-indigo-950/30 p-3.5 flex items-start gap-3">
               <Video size={18} className="text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
               <div className="text-xs text-indigo-950 dark:text-indigo-200 space-y-1">
-                <p className="font-black">Integrated Rise Her Live Classroom Ready</p>
+                <p className="font-black">
+                  {isMentor ? 'Online Mentorship · Integrated Live Classroom' : 'Integrated Rise Her Live Classroom Ready'}
+                </p>
                 <p>
-                  Saving this plan automatically creates a live WebRTC video classroom with screen sharing, live chat, hand-raising, reactions, and automatic attendance sync. Invited scholars receive a direct room link by email and automatic reminders <strong>1 day before</strong> and at the <strong>exact start time</strong>.
+                  {isMentor
+                    ? 'Mentor sessions are online-only. Saving automatically creates a live WebRTC classroom for your assigned mentees with automatic email reminders '
+                    : 'Saving this course automatically creates a live WebRTC video classroom with screen sharing, live chat, hand-raising, reactions, and automatic attendance sync. Invited scholars receive a direct room link by email and automatic reminders '}
+                  <strong>1 day before</strong> and at the <strong>exact start time</strong>.
                 </p>
               </div>
             </div>
@@ -813,29 +857,45 @@ export default function TeacherMentorshipSection({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <label className="block">
               <span className="mb-1.5 block text-xs font-bold text-slate-600 dark:text-slate-300">
-                Program Name *
+                {isMentor ? 'Mentorship Focus / Program *' : 'Course Name *'}
               </span>
               <input
                 type="text"
                 required
                 list="mentorship-program-suggestions"
-                placeholder="e.g. Career Readiness, Leadership & Entrepreneurship"
+                placeholder={
+                  isMentor
+                    ? 'e.g. 1-on-1 Career Mentorship, Academic Coaching'
+                    : 'e.g. Career Readiness, Leadership & Entrepreneurship'
+                }
                 value={form.program_name}
                 onChange={(e) => setForm((p) => ({ ...p, program_name: e.target.value }))}
                 className={inputClass}
               />
               <datalist id="mentorship-program-suggestions">
-                <option value="Career Readiness Mentorship" />
-                <option value="Entrepreneurship & Innovation" />
-                <option value="Professional English & Communication" />
-                <option value="Life Skills & Leadership" />
-                <option value="STEM & Academic Excellence" />
+                {isMentor ? (
+                  <>
+                    <option value="1-on-1 Career Mentorship" />
+                    <option value="Academic Coaching & Study Check-in" />
+                    <option value="Leadership & Confidence Coaching" />
+                    <option value="CV & Interview Preparation" />
+                    <option value="Personal Development Check-in" />
+                  </>
+                ) : (
+                  <>
+                    <option value="Career Readiness Course" />
+                    <option value="Entrepreneurship & Innovation" />
+                    <option value="Professional English & Communication" />
+                    <option value="Life Skills & Leadership" />
+                    <option value="STEM & Academic Excellence" />
+                  </>
+                )}
               </datalist>
             </label>
 
             <label className="block">
               <span className="mb-1.5 block text-xs font-bold text-slate-600 dark:text-slate-300">
-                Session Topic / Title
+                {isMentor ? 'Session Topic / Title' : 'Course Topic / Title'}
               </span>
               <input
                 type="text"
@@ -848,18 +908,18 @@ export default function TeacherMentorshipSection({
 
             <label className="block">
               <span className="mb-1.5 block text-xs font-bold text-slate-600 dark:text-slate-300">
-                Date &amp; Time {form.delivery_mode === 'online' ? '* (Required for Email Reminders)' : ''}
+                Date &amp; Time {isMentor || form.delivery_mode === 'online' ? '* (Required for Email Reminders)' : ''}
               </span>
               <input
                 type="datetime-local"
-                required={form.delivery_mode === 'online'}
+                required={isMentor || form.delivery_mode === 'online'}
                 value={form.scheduled_at}
                 onChange={(e) => setForm((p) => ({ ...p, scheduled_at: e.target.value }))}
                 className={inputClass}
               />
             </label>
 
-            {form.delivery_mode === 'face_to_face' ? (
+            {!isMentor && form.delivery_mode === 'face_to_face' ? (
               <label className="block">
                 <span className="mb-1.5 block text-xs font-bold text-slate-600 dark:text-slate-300">
                   Venue / Place *
@@ -893,7 +953,7 @@ export default function TeacherMentorshipSection({
                       Select Cohorts *
                     </p>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Check one, multiple, or all cohorts to include in this mentorship plan.
+                      Check one, multiple, or all cohorts to include in this course.
                     </p>
                   </div>
                   <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer text-xs font-bold text-blue-900 dark:text-yellow-400">
@@ -945,7 +1005,7 @@ export default function TeacherMentorshipSection({
                   Select Assigned Mentee(s) *
                 </p>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Mentors can only schedule sessions with their assigned mentee(s).
+                  Mentors can only schedule online sessions with their assigned mentee(s). Only sessions you schedule appear here.
                 </p>
                 {cohortFilteredScholars.length === 0 && (
                   <p className="mt-2 rounded-xl border border-dashed border-slate-200 dark:border-slate-700 p-3 text-xs text-slate-500">
@@ -1018,12 +1078,12 @@ export default function TeacherMentorshipSection({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <label className="block">
               <span className="mb-1.5 block text-xs font-bold text-slate-600 dark:text-slate-300">
-                Session Goal &amp; Learning Objectives *
+                {isMentor ? 'Session Goal & Objectives *' : 'Course Goal & Learning Objectives *'}
               </span>
               <textarea
                 required
                 rows={3}
-                placeholder="What will scholars achieve in this mentorship session?"
+                placeholder={isMentor ? 'What will your mentee(s) achieve in this online mentorship session?' : 'What will scholars achieve in this course?'}
                 value={form.goal}
                 onChange={(e) => setForm((p) => ({ ...p, goal: e.target.value }))}
                 className={inputClass}
@@ -1165,7 +1225,7 @@ export default function TeacherMentorshipSection({
           <div className="flex flex-wrap gap-2 pt-2">
             <button type="submit" disabled={saving} className={buttonClass}>
               {saving && <LoaderCircle size={15} className="animate-spin" />}
-              <span>Save Mentorship Plan</span>
+              <span>{isMentor ? 'Save Mentorship Session' : 'Save Course'}</span>
             </button>
             <button
               type="button"
@@ -1178,20 +1238,24 @@ export default function TeacherMentorshipSection({
         </form>
       )}
 
-      {/* Sessions List */}
+      {/* Sessions / Courses List */}
       {loading ? (
         <div className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-sm text-slate-500">
           <LoaderCircle size={18} className="animate-spin" />
-          <span>Loading mentorship sessions...</span>
+          <span>{isMentor ? 'Loading your online mentorship sessions...' : 'Loading courses...'}</span>
         </div>
       ) : filteredSessions.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-8 text-center">
           <CheckCircle2 size={26} className="mx-auto text-blue-900 dark:text-yellow-400" />
-          <h3 className="mt-3 font-black text-slate-900 dark:text-white">No mentorship sessions yet</h3>
+          <h3 className="mt-3 font-black text-slate-900 dark:text-white">
+            {isMentor ? 'No online mentorship sessions scheduled yet' : 'No courses yet'}
+          </h3>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
             {canManage
-              ? 'Click "Create Mentorship Plan" to schedule an Online or Face-to-Face session for one or more cohorts.'
-              : 'Your upcoming Online and Face-to-Face mentorship sessions will appear here.'}
+              ? isMentor
+                ? 'Click "Schedule Online Mentorship" to schedule an online session with your assigned mentee(s).'
+                : 'Click "Create Course" to schedule an Online or Face-to-Face course for one or more cohorts.'
+              : 'Your upcoming Online and Face-to-Face courses will appear here.'}
           </p>
         </div>
       ) : (
@@ -1247,6 +1311,11 @@ export default function TeacherMentorshipSection({
                       <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-blue-50 text-blue-900 dark:bg-blue-950 dark:text-yellow-400">
                         {session.program_name}
                       </span>
+                      {!isMentor && session.session_kind === 'mentorship' && (
+                        <span className="px-2.5 py-1 rounded-full text-[10px] font-black bg-purple-50 text-purple-800 dark:bg-purple-950/60 dark:text-purple-300 border border-purple-200/70 dark:border-purple-800">
+                          Mentor Session
+                        </span>
+                      )}
                       <span
                         className={`px-2.5 py-1 rounded-full text-[10px] font-black ${
                           session.status === 'Completed'
@@ -1369,7 +1438,13 @@ export default function TeacherMentorshipSection({
                       onClick={() => openSession(session)}
                       className={buttonClass}
                     >
-                      <span>{isExpanded ? 'Hide Workspace' : canManage ? 'Manage Session' : 'Open Session'}</span>
+                      <span>
+                        {isExpanded
+                          ? 'Hide Workspace'
+                          : canManage
+                            ? isMentor ? 'Manage Session' : 'Manage Course'
+                            : isMentor ? 'Open Session' : 'Open Course'}
+                      </span>
                       {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
                     </button>
                   </div>
@@ -1445,7 +1520,7 @@ export default function TeacherMentorshipSection({
                       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
                           <h4 className="text-xs font-black uppercase tracking-wider text-slate-400">
-                            Session Overview
+                            {isMentor ? 'Session Overview' : 'Course Overview'}
                           </h4>
                           <p className="text-sm font-semibold text-slate-800 dark:text-slate-100 whitespace-pre-wrap">
                             {session.goal}
@@ -1683,7 +1758,7 @@ export default function TeacherMentorshipSection({
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div>
                                 <h4 className="text-sm font-black text-slate-900 dark:text-white">
-                                  Session Attendance ({session.scholars?.length || 0} Scholars)
+                                  {isMentor ? 'Session Attendance' : 'Course Attendance'} ({session.scholars?.length || 0} {isMentor ? 'Mentees' : 'Scholars'})
                                 </h4>
                                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
                                   Present: {session.attendance_summary?.present || 0} · Late: {session.attendance_summary?.late || 0} · Absent: {session.attendance_summary?.absent || 0} · Excused: {session.attendance_summary?.excused || 0}
@@ -1848,7 +1923,9 @@ export default function TeacherMentorshipSection({
                             </div>
                           ) : (
                             <p className="text-xs text-slate-500 py-4 text-center">
-                              No assignment was attached to this mentorship session.
+                              {isMentor
+                                ? 'No assignment was attached to this mentorship session.'
+                                : 'No assignment was attached to this course.'}
                             </p>
                           )
                         ) : (
