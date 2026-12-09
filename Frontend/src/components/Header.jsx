@@ -100,7 +100,7 @@ export default function Header({
         </button>
 
         {/* Real Notification Bell */}
-        <NotificationBell setCurrentView={setCurrentView} isDarkMode={isDarkMode} />
+        <NotificationBell setCurrentView={setCurrentView} userRole={userRole} isDarkMode={isDarkMode} />
         
         {/* Profile Dropdown Corner */}
         <div className={`flex items-center gap-2 sm:gap-3 pl-1.5 sm:pl-4 border-l relative`}>

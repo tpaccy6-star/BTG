@@ -21,6 +21,7 @@ import {
   Users
 } from 'lucide-react';
 import { motion } from 'framer-motion';
+import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
 
 const inputClass =
   'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 outline-none transition focus:border-blue-900 focus:ring-2 focus:ring-blue-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:focus:border-yellow-400 dark:focus:ring-blue-950';
@@ -71,8 +72,8 @@ export default function CollaboratorReportsView({ currentUser, userRole }) {
   const [schoolFilter, setSchoolFilter] = useState('ALL');
   const [feedbackDrafts, setFeedbackDrafts] = useState({});
 
-  const loadReports = useCallback(async () => {
-    setLoading(true);
+  const loadReports = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     setError('');
     try {
       const token = localStorage.getItem('token');
@@ -85,13 +86,17 @@ export default function CollaboratorReportsView({ currentUser, userRole }) {
     } catch (err) {
       setError(err.message || 'Could not load school meeting reports.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     loadReports();
   }, [loadReports]);
+
+  useRealtimeRefresh(['collaborator-reports'], () => {
+    if (!saving) loadReports({ silent: true });
+  });
 
   useEffect(() => {
     if (currentUser?.university && !form.school_name) {

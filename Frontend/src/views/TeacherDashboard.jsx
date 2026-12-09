@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { getSocketClient } from '../utils/socketClient';
+import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
 
 function StatusPill({ value }) {
   const normalized = String(value || 'Active').toLowerCase();
@@ -120,6 +121,11 @@ export default function TeacherDashboard({ currentUser, setCurrentView, onJoinLi
   useEffect(() => {
     loadAll();
   }, [currentUser?.id, loadAll]);
+
+  useRealtimeRefresh(
+    ['cohorts', 'program:dashboard', 'mentorship-sessions', 'live-sessions', 'collaborator-reports', 'announcements', 'financial-assistance'],
+    () => loadAll({ silent: true })
+  );
 
   // Real-time live classroom status updates
   useEffect(() => {

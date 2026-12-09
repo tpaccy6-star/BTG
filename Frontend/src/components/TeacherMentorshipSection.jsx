@@ -29,6 +29,7 @@ import {
   Video
 } from 'lucide-react';
 import { getSocketClient } from '../utils/socketClient';
+import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
 
 const inputClass =
   'w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:focus:border-blue-400 dark:focus:ring-blue-950';
@@ -134,6 +135,10 @@ export default function TeacherMentorshipSection({
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  useRealtimeRefresh(['mentorship-sessions', 'live-sessions'], () => {
+    if (!saving) loadAll();
+  });
 
   // Real-time live classroom status updates via Socket.IO
   useEffect(() => {

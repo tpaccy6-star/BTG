@@ -10,6 +10,7 @@ import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 import LiveClassAlertListener from './components/live/LiveClassAlertListener';
 import { resetSocketClient } from './utils/socketClient';
+import { resetRealtimeCache, startRealtimeCacheSync } from './utils/realtimeCache';
 import LoginPage from './views/LoginPage';
 import ScholarDashboard from './views/ScholarDashboard';
 import TeacherDashboard from './views/TeacherDashboard';
@@ -262,7 +263,12 @@ export default function App() {
     }
   }, [isLoggedIn, userRole, currentView]);
 
-  // --- 3. Load curriculum lessons once authenticated ---
+  // --- 3. Connect real-time DB cache sync & load curriculum lessons once authenticated ---
+  useEffect(() => {
+    if (!isLoggedIn) return undefined;
+    return startRealtimeCacheSync();
+  }, [isLoggedIn]);
+
   useEffect(() => {
     if (!isLoggedIn) return;
 
@@ -316,6 +322,7 @@ export default function App() {
   };
 
   const handleLoginSuccess = (data) => {
+    resetRealtimeCache();
     localStorage.setItem('token', data.token);
     resetSocketClient();
     setCurrentUser(data.user);
@@ -338,6 +345,7 @@ export default function App() {
 
   const handleLogout = () => {
     resetSocketClient();
+    resetRealtimeCache();
     localStorage.removeItem('token');
     sessionStorage.removeItem('pendingLiveSessionId');
     setActiveLiveSessionId(null);

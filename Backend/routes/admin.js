@@ -5,6 +5,7 @@ import sequelize from '../database.js';
 import models, { Lesson, Announcement } from '../models.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { getEmailConfigStatus, sendTestEmail } from '../utils/mentorshipMailer.js';
+import { clearAllCache, getCacheStats } from '../services/dbCache.js';
 
 const router = express.Router();
 const backupsDir = path.join(path.resolve(), 'backups');
@@ -197,6 +198,22 @@ router.post('/email-test', authenticateToken, async (req, res) => {
     console.error('Test email failed:', err);
     res.status(500).json({ error: err.message || 'SMTP verification or delivery failed.' });
   }
+});
+
+// 23. DB Cache Telemetry & Manual Flush (Admin Only)
+router.get('/cache-stats', authenticateToken, (req, res) => {
+  if (req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Access denied. Administrator privileges required.' });
+  }
+  res.json(getCacheStats());
+});
+
+router.post('/cache-clear', authenticateToken, (req, res) => {
+  if (req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Access denied. Administrator privileges required.' });
+  }
+  const cleared = clearAllCache({ broadcast: true });
+  res.json({ success: true, cleared, stats: getCacheStats() });
 });
 
 export default router;

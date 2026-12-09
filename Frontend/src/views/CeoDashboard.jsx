@@ -21,6 +21,7 @@ import {
   Wallet
 } from 'lucide-react';
 import { motion } from 'framer-motion';
+import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
 
 function StatusPill({ value }) {
   const tone =
@@ -50,8 +51,8 @@ export default function CeoDashboard({ currentUser, setCurrentView }) {
   const [mentorshipSessions, setMentorshipSessions] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
+  const loadAll = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     try {
       const token = localStorage.getItem('token');
       const headers = { Authorization: `Bearer ${token}` };
@@ -82,13 +83,18 @@ export default function CeoDashboard({ currentUser, setCurrentView }) {
     } catch (err) {
       console.error('Failed to load CEO executive dashboard:', err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     loadAll();
   }, [currentUser?.id, loadAll]);
+
+  useRealtimeRefresh(
+    ['program:dashboard', 'users', 'cohorts', 'collaborator-reports', 'mentorship-sessions', 'live-sessions', 'financial-assistance', 'support-requests', 'academic-results'],
+    () => loadAll({ silent: true })
+  );
 
   const navigate = (view, hash) => {
     setCurrentView(view);

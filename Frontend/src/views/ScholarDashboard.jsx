@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { getSocketClient } from '../utils/socketClient';
+import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
 
 function StatusBadge({ value }) {
   const tone =
@@ -57,31 +58,37 @@ export default function ScholarDashboard({ currentUser, setCurrentView, onJoinLi
     }
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    const loadDashboard = async () => {
-      setLoading(true);
-      try {
-        const token = localStorage.getItem('token');
-        const res = await fetch('/api/program/dashboard', {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        if (res.ok && active) {
-          const data = await res.json();
-          setDashboard(data);
-        }
-      } catch (err) {
-        console.error('Failed to load scholar dashboard:', err);
-      } finally {
-        if (active) setLoading(false);
+  const loadDashboard = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
+    try {
+      const token = localStorage.getItem('token');
+      if (!token) return;
+      const res = await fetch('/api/program/dashboard', {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setDashboard(data);
       }
-    };
+    } catch (err) {
+      console.error('Failed to load scholar dashboard:', err);
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
     loadDashboard();
     loadLiveClasses();
-    return () => {
-      active = false;
-    };
-  }, [currentUser?.id, loadLiveClasses]);
+  }, [currentUser?.id, loadDashboard, loadLiveClasses]);
+
+  useRealtimeRefresh(
+    ['program:dashboard', 'academic-results', 'friendly-weeks', 'financial-assistance', 'support-requests', 'mentorship-sessions', 'live-sessions'],
+    () => {
+      loadDashboard({ silent: true });
+      loadLiveClasses();
+    }
+  );
 
   // Real-time updates when a lecturer starts or ends an online class
   useEffect(() => {

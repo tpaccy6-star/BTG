@@ -3,6 +3,7 @@ import AcademicResultsSection from '../components/AcademicResultsSection';
 import ScholarAssistanceSection from '../components/ScholarAssistanceSection';
 import TeacherMentorshipSection from '../components/TeacherMentorshipSection';
 import { exportAssistancePdf } from '../utils/pdfExports';
+import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
 import {
   ArrowDownToLine,
   BookOpen,
@@ -244,6 +245,17 @@ export default function ProgramWorkspace({
     setCohortCycleReport([]);
     loadData();
   }, [activeView, loadData]);
+
+  const realtimeTags = useMemo(() => {
+    if (activeView === 'academic-results') return ['academic-results', 'academic-templates'];
+    if (activeView === 'friendly-weeks') return ['friendly-weeks', 'cohorts'];
+    if (activeView === 'assistance') return ['financial-assistance', 'support-requests'];
+    return [];
+  }, [activeView]);
+
+  useRealtimeRefresh(realtimeTags, () => loadData(), {
+    enabled: realtimeTags.length > 0 && !isSaving
+  });
 
   const navigate = (viewId) => {
     setCurrentView(viewId);

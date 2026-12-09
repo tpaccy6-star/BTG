@@ -1,34 +1,38 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Users, Flame, CheckCircle2, MessageCircle, Search } from 'lucide-react';
 import { motion } from 'framer-motion';
+import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
 
 export default function ScholarsView({ currentUser, setCurrentView, lessons }) {
   const [roster, setRoster] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    const fetchRoster = async () => {
-      try {
-        const token = localStorage.getItem('token');
-        const response = await fetch('/api/roster', {
-          headers: {
-            'Authorization': `Bearer ${token}`
-          }
-        });
-        if (response.ok) {
-          const data = await response.json();
-          setRoster(data);
+  const fetchRoster = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
+    try {
+      const token = localStorage.getItem('token');
+      const response = await fetch('/api/roster', {
+        headers: {
+          'Authorization': `Bearer ${token}`
         }
-      } catch (err) {
-        console.error(err);
-      } finally {
-        setLoading(false);
+      });
+      if (response.ok) {
+        const data = await response.json();
+        setRoster(data);
       }
-    };
-
-    fetchRoster();
+    } catch (err) {
+      console.error(err);
+    } finally {
+      if (!silent) setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    fetchRoster();
+  }, [fetchRoster]);
+
+  useRealtimeRefresh(['roster', 'users', 'submissions'], () => fetchRoster({ silent: true }));
 
   const totalLessonsCount = lessons?.length || 10;
 

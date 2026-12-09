@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Megaphone, Plus, Calendar, User, Send, Edit2, Trash2, AlertTriangle } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
 
 export default function AnnouncementsView({ currentUser, userRole }) {
   const isTeacher = userRole === 'teacher';
@@ -44,8 +45,8 @@ export default function AnnouncementsView({ currentUser, userRole }) {
     }
   };
 
-  const fetchAnnouncements = async () => {
-    setLoading(true);
+  const fetchAnnouncements = async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     try {
       const token = localStorage.getItem('token');
       const response = await fetch('/api/announcements', {
@@ -60,9 +61,11 @@ export default function AnnouncementsView({ currentUser, userRole }) {
     } catch (err) {
       console.error(err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
+
+  useRealtimeRefresh(['announcements'], () => fetchAnnouncements({ silent: true }));
 
   const handleEdit = (ann) => {
     setTitle(ann.title);

@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import ConfirmModal from '../components/ConfirmModal';
+import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
 
 function getStatusMeta(status) {
   switch (status) {
@@ -125,8 +126,8 @@ export default function CohortsView({ currentUser, userRole }) {
   const [removeMemberConfirm, setRemoveMemberConfirm] = useState({ isOpen: false, member: null });
   const [error, setError] = useState('');
 
-  const fetchCohorts = async () => {
-    setLoadingCohorts(true);
+  const fetchCohorts = async ({ silent = false } = {}) => {
+    if (!silent) setLoadingCohorts(true);
     try {
       const token = localStorage.getItem('token');
       const res = await fetch('/api/cohorts', {
@@ -149,13 +150,13 @@ export default function CohortsView({ currentUser, userRole }) {
     } catch (err) {
       console.error('Failed to fetch cohorts:', err);
     } finally {
-      setLoadingCohorts(false);
+      if (!silent) setLoadingCohorts(false);
     }
   };
 
-  const fetchCohortMembers = async (cohortId) => {
+  const fetchCohortMembers = async (cohortId, { silent = false } = {}) => {
     if (!cohortId) return;
-    setLoadingMembers(true);
+    if (!silent) setLoadingMembers(true);
     try {
       const token = localStorage.getItem('token');
       const res = await fetch(`/api/admin/cohorts/${cohortId}/members`, {
@@ -168,7 +169,7 @@ export default function CohortsView({ currentUser, userRole }) {
     } catch (err) {
       console.error('Failed to fetch cohort members:', err);
     } finally {
-      setLoadingMembers(false);
+      if (!silent) setLoadingMembers(false);
     }
   };
 
@@ -198,6 +199,13 @@ export default function CohortsView({ currentUser, userRole }) {
       setCohortMembers([]);
     }
   }, [selectedCohort?.id]);
+
+  useRealtimeRefresh(['cohorts', 'program:cohorts', 'users'], () => {
+    fetchCohorts({ silent: true });
+    if (selectedCohort?.id) {
+      fetchCohortMembers(selectedCohort.id, { silent: true });
+    }
+  });
 
   const openCohortCreate = () => {
     setCohortEditing(null);

@@ -31,7 +31,16 @@ if (databaseUrl) {
     pgSequelize = new Sequelize(databaseUrl, {
       dialect: 'postgres',
       logging: false,
+      pool: {
+        max: Number(process.env.DB_POOL_MAX) || 15,
+        min: Number(process.env.DB_POOL_MIN) || 2,
+        acquire: 20000,
+        idle: 10000,
+        evict: 5000
+      },
       dialectOptions: {
+        keepAlive: true,
+        keepAliveInitialDelayMillis: 10000,
         ...(requiresSsl
           ? {
               ssl: {
