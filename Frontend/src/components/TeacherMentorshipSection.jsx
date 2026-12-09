@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowDownToLine,
   Bell,
+  BookOpen,
   Calendar,
   Check,
   CheckCircle2,
@@ -21,12 +23,16 @@ import {
   Play,
   Plus,
   Radio,
+  Search,
   Send,
+  Sparkles,
   Square,
   Trash2,
   Upload,
+  UserCheck,
   Users,
-  Video
+  Video,
+  X
 } from 'lucide-react';
 import { getSocketClient } from '../utils/socketClient';
 import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
@@ -92,6 +98,8 @@ export default function TeacherMentorshipSection({
   const [copiedId, setCopiedId] = useState(null);
 
   const [modeFilter, setModeFilter] = useState(isMentor ? 'online' : 'all'); // 'all' | 'face_to_face' | 'online'
+  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'Scheduled' | 'Completed' | 'Cancelled'
+  const [searchQuery, setSearchQuery] = useState('');
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [form, setForm] = useState(() => initialForm(currentUser?.name || '', isMentor));
   const [initialRefFiles, setInitialRefFiles] = useState([]);
@@ -673,32 +681,201 @@ export default function TeacherMentorshipSection({
     }
   };
 
+  const visibleBaseSessions = useMemo(
+    () => (isMentor ? sessions.filter((s) => s.delivery_mode === 'online') : sessions),
+    [isMentor, sessions]
+  );
+
   const filteredSessions = useMemo(() => {
-    if (isMentor) return sessions.filter((s) => s.delivery_mode === 'online');
-    if (modeFilter === 'all') return sessions;
-    return sessions.filter((s) => s.delivery_mode === modeFilter);
-  }, [isMentor, modeFilter, sessions]);
+    const q = searchQuery.trim().toLowerCase();
+    return visibleBaseSessions.filter((s) => {
+      if (!isMentor && modeFilter !== 'all' && s.delivery_mode !== modeFilter) return false;
+      if (statusFilter !== 'all' && s.status !== statusFilter) return false;
+      if (!q) return true;
+      const haystack = [
+        s.title,
+        s.program_name,
+        s.mentor_name,
+        s.venue,
+        s.goal,
+        ...(s.cohorts || []).map((c) => c.name)
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [isMentor, modeFilter, searchQuery, statusFilter, visibleBaseSessions]);
 
   const activeLiveSessions = useMemo(
-    () => sessions.filter((s) => s.delivery_mode === 'online' && s.live_room_status === 'LIVE'),
-    [sessions]
+    () => visibleBaseSessions.filter((s) => s.delivery_mode === 'online' && s.live_room_status === 'LIVE'),
+    [visibleBaseSessions]
   );
+
+  const summaryStats = useMemo(() => {
+    const total = visibleBaseSessions.length;
+    const onlineCount = visibleBaseSessions.filter((s) => s.delivery_mode === 'online').length;
+    const f2fCount = visibleBaseSessions.filter((s) => s.delivery_mode === 'face_to_face').length;
+    const scheduledCount = visibleBaseSessions.filter((s) => s.status === 'Scheduled').length;
+    const completedCount = visibleBaseSessions.filter((s) => s.status === 'Completed').length;
+    const totalMaterials = visibleBaseSessions.reduce(
+      (sum, s) => sum + (s.reference_materials?.length || 0),
+      0
+    );
+    const assignmentCount = visibleBaseSessions.filter((s) => s.has_assignment).length;
+    const pendingReviews = visibleBaseSessions.reduce(
+      (sum, s) =>
+        sum + (s.submissions || []).filter((sub) => sub.status === 'submitted').length,
+      0
+    );
+    const totalSubmissions = visibleBaseSessions.reduce(
+      (sum, s) => sum + (s.submission_count || s.submissions?.length || 0),
+      0
+    );
+    return {
+      total,
+      onlineCount,
+      f2fCount,
+      scheduledCount,
+      completedCount,
+      totalMaterials,
+      assignmentCount,
+      pendingReviews,
+      totalSubmissions
+    };
+  }, [visibleBaseSessions]);
 
   return (
     <div className="space-y-5">
+      {/* Executive KPI Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <button
+          type="button"
+          onClick={() => {
+            setStatusFilter('all');
+            if (!isMentor) setModeFilter('all');
+          }}
+          className="text-left rounded-[20px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm hover:border-blue-300 dark:hover:border-slate-700 transition group"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] font-black uppercase tracking-[0.14em] text-slate-400">
+              {isMentor ? 'My Sessions' : 'Total Courses'}
+            </span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-blue-900 dark:bg-blue-950/60 dark:text-yellow-400">
+              {isMentor ? <Video size={15} /> : <BookOpen size={15} />}
+            </span>
+          </div>
+          <p className="mt-2.5 text-2xl font-black text-slate-900 dark:text-white tabular-nums">
+            {loading ? '—' : summaryStats.total}
+          </p>
+          <p className="mt-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate">
+            {isMentor
+              ? 'Online mentorship only'
+              : `${summaryStats.onlineCount} online · ${summaryStats.f2fCount} in-person`}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStatusFilter((cur) => (cur === 'Scheduled' ? 'all' : 'Scheduled'))}
+          className={`text-left rounded-[20px] border p-4 shadow-sm transition ${
+            activeLiveSessions.length > 0
+              ? 'border-emerald-300 bg-emerald-50/60 dark:border-emerald-800 dark:bg-emerald-950/30'
+              : statusFilter === 'Scheduled'
+                ? 'border-blue-900 bg-blue-50/40 dark:border-yellow-400 dark:bg-blue-950/30'
+                : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-blue-300 dark:hover:border-slate-700'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] font-black uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+              {activeLiveSessions.length > 0 ? 'Live & Active' : 'Scheduled'}
+            </span>
+            <span
+              className={`flex h-8 w-8 items-center justify-center rounded-xl ${
+                activeLiveSessions.length > 0
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+              }`}
+            >
+              {activeLiveSessions.length > 0 ? <Radio size={15} className="animate-pulse" /> : <Calendar size={15} />}
+            </span>
+          </div>
+          <p className="mt-2.5 text-2xl font-black text-slate-900 dark:text-white tabular-nums">
+            {loading ? '—' : activeLiveSessions.length > 0 ? activeLiveSessions.length : summaryStats.scheduledCount}
+          </p>
+          <p className="mt-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate">
+            {activeLiveSessions.length > 0
+              ? `${activeLiveSessions.length} live now · ${summaryStats.scheduledCount} scheduled`
+              : `${summaryStats.completedCount} completed`}
+          </p>
+        </button>
+
+        <div className="rounded-[20px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] font-black uppercase tracking-[0.14em] text-slate-400">
+              Study Resources
+            </span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-yellow-400">
+              <Paperclip size={15} />
+            </span>
+          </div>
+          <p className="mt-2.5 text-2xl font-black text-slate-900 dark:text-white tabular-nums">
+            {loading ? '—' : summaryStats.totalMaterials}
+          </p>
+          <p className="mt-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate">
+            {summaryStats.assignmentCount} with assignment{summaryStats.assignmentCount === 1 ? '' : 's'}
+          </p>
+        </div>
+
+        <div
+          className={`rounded-[20px] border p-4 shadow-sm ${
+            canManage && summaryStats.pendingReviews > 0
+              ? 'border-amber-200 bg-amber-50/60 dark:border-amber-800/70 dark:bg-amber-950/30'
+              : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] font-black uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+              {canManage ? 'Submissions' : 'Assignments'}
+            </span>
+            <span
+              className={`flex h-8 w-8 items-center justify-center rounded-xl ${
+                canManage && summaryStats.pendingReviews > 0
+                  ? 'bg-amber-500 text-white'
+                  : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+              }`}
+            >
+              <ClipboardCheck size={15} />
+            </span>
+          </div>
+          <p className="mt-2.5 text-2xl font-black text-slate-900 dark:text-white tabular-nums">
+            {loading ? '—' : canManage ? summaryStats.pendingReviews : summaryStats.totalSubmissions}
+          </p>
+          <p className="mt-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate">
+            {canManage
+              ? summaryStats.pendingReviews > 0
+                ? `Awaiting feedback · ${summaryStats.totalSubmissions} total`
+                : `${summaryStats.totalSubmissions} total submitted`
+              : `Submitted across ${summaryStats.assignmentCount} task${summaryStats.assignmentCount === 1 ? '' : 's'}`}
+          </p>
+        </div>
+      </div>
+
       {/* Priority Live Online Class Banner */}
       {activeLiveSessions.length > 0 && (
-        <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800/70 bg-gradient-to-r from-emerald-50 via-white to-indigo-50 dark:from-emerald-950/40 dark:via-slate-900 dark:to-indigo-950/40 p-4 sm:p-5 shadow-sm space-y-3">
+        <div className="rounded-[22px] border-2 border-emerald-300/80 dark:border-emerald-800/80 bg-gradient-to-r from-emerald-50 via-white to-indigo-50 dark:from-emerald-950/50 dark:via-slate-900 dark:to-indigo-950/40 p-4 sm:p-5 shadow-sm space-y-3">
           <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
             <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-ping" />
             <Radio size={14} />
-            <span>Live Online Class In Progress ({activeLiveSessions.length})</span>
+            <span>
+              {isMentor ? 'Live Online Mentorship In Progress' : 'Live Online Course In Progress'} ({activeLiveSessions.length})
+            </span>
           </div>
           <div className="space-y-2.5">
             {activeLiveSessions.map((liveItem) => (
               <div
                 key={liveItem.id}
-                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-emerald-200/80 dark:border-emerald-800/60 bg-white/90 dark:bg-slate-900/90 p-3.5"
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-emerald-200/80 dark:border-emerald-800/60 bg-white/95 dark:bg-slate-900/90 p-3.5 shadow-sm"
               >
                 <div className="min-w-0">
                   <p className="text-sm font-black text-slate-900 dark:text-white truncate">{liveItem.title}</p>
@@ -720,72 +897,155 @@ export default function TeacherMentorshipSection({
           </div>
         </div>
       )}
-      {/* Top Action & Filter Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          {canManage && (
-            <button
-              type="button"
-              onClick={() => setShowCreateForm((v) => !v)}
-              className={buttonClass}
-            >
-              <Plus size={15} />
-              <span>
-                {showCreateForm
-                  ? 'Close Form'
-                  : isMentor
-                    ? 'Schedule Online Mentorship'
-                    : 'Create Course'}
-              </span>
-            </button>
+
+      {/* Unified Control & Filter Toolbar */}
+      <div className="rounded-[22px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 sm:p-4 shadow-sm space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-1 flex-wrap sm:flex-nowrap items-center gap-2.5 min-w-0">
+            {canManage && (
+              <button
+                type="button"
+                onClick={() => setShowCreateForm((v) => !v)}
+                className={`${showCreateForm ? quietButtonClass : 'rise-btn-primary inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-black tracking-wide'} shrink-0`}
+              >
+                {showCreateForm ? <X size={15} /> : <Plus size={15} />}
+                <span>
+                  {showCreateForm
+                    ? 'Close Form'
+                    : isMentor
+                      ? 'Schedule Online Mentorship'
+                      : 'Create Course'}
+                </span>
+              </button>
+            )}
+
+            <div className="relative flex-1 min-w-[200px]">
+              <Search size={14} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={
+                  isMentor
+                    ? 'Search your online mentorship sessions, topics, or goals…'
+                    : 'Search courses, topics, cohorts, facilitators, or venues…'
+                }
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-950/60 pl-9 pr-8 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 placeholder:text-slate-400 outline-none focus:border-blue-900 dark:focus:border-yellow-400 focus:bg-white dark:focus:bg-slate-950 transition"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-white"
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {isMentor ? (
+            <div className="inline-flex items-center gap-1.5 self-start lg:self-auto rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 px-3 py-2 text-xs font-bold text-indigo-800 dark:text-indigo-300 shrink-0">
+              <Video size={13} />
+              <span>Online Mentorship Only ({filteredSessions.length})</span>
+            </div>
+          ) : (
+            <div className="inline-flex self-start lg:self-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-1 shrink-0">
+              {[
+                { id: 'all', label: `All (${summaryStats.total})` },
+                { id: 'online', label: `Online (${summaryStats.onlineCount})` },
+                { id: 'face_to_face', label: `In-Person (${summaryStats.f2fCount})` }
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setModeFilter(tab.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                    modeFilter === tab.id
+                      ? 'bg-[#1a365f] text-white dark:bg-yellow-400 dark:text-slate-950 shadow-sm'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
           )}
         </div>
 
-        {isMentor ? (
-          <div className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 px-3 py-1.5 text-xs font-bold text-indigo-800 dark:text-indigo-300">
-            <Video size={13} />
-            <span>Online Mentorship Only ({filteredSessions.length})</span>
-          </div>
-        ) : (
-          <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-1">
+        {/* Secondary Status Filter Pills */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 dark:border-slate-800/80 pt-2.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 mr-1">
+              Status:
+            </span>
             {[
-              { id: 'all', label: `All (${sessions.length})` },
-              { id: 'face_to_face', label: `Face-to-Face (${sessions.filter((s) => s.delivery_mode === 'face_to_face').length})` },
-              { id: 'online', label: `Online (${sessions.filter((s) => s.delivery_mode === 'online').length})` }
-            ].map((tab) => (
+              { id: 'all', label: 'All' },
+              { id: 'Scheduled', label: 'Scheduled' },
+              { id: 'Completed', label: 'Completed' },
+              { id: 'Cancelled', label: 'Cancelled' }
+            ].map((st) => (
               <button
-                key={tab.id}
+                key={st.id}
                 type="button"
-                onClick={() => setModeFilter(tab.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                  modeFilter === tab.id
-                    ? 'bg-blue-900 text-white dark:bg-yellow-400 dark:text-slate-950'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                onClick={() => setStatusFilter(st.id)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                  statusFilter === st.id
+                    ? 'bg-blue-50 text-blue-900 border border-blue-200 dark:bg-blue-950 dark:text-yellow-400 dark:border-blue-800'
+                    : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 border border-transparent'
                 }`}
               >
-                {tab.label}
+                {st.label}
               </button>
             ))}
           </div>
-        )}
+
+          <span className="text-[11px] font-semibold text-slate-400 tabular-nums">
+            Showing {filteredSessions.length} of {visibleBaseSessions.length} {isMentor ? 'session' : 'course'}
+            {visibleBaseSessions.length === 1 ? '' : 's'}
+          </span>
+        </div>
       </div>
 
       {/* Create Course / Online Mentorship Form */}
+      <AnimatePresence initial={false}>
       {canManage && showCreateForm && (
-        <form
+        <motion.form
+          initial={{ opacity: 0, y: -8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -8 }}
+          transition={{ duration: 0.18 }}
           onSubmit={handleCreateSession}
-          className="space-y-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-sm"
+          className="rounded-[24px] border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-md overflow-hidden"
         >
-          <div className="border-b border-slate-100 dark:border-slate-800 pb-3">
-            <h2 className="text-base font-black text-slate-900 dark:text-white">
-              {isMentor ? 'Schedule New Online Mentorship' : 'Create New Course'}
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              {isMentor
-                ? 'Schedule a live online mentorship session with your assigned mentee(s), upload reference materials, and optionally attach an assignment.'
-                : 'Choose Face-to-Face or Online, select one or multiple cohorts, upload reference materials, and optionally attach an assignment.'}
-            </p>
+          <div className="relative bg-gradient-to-r from-[#0f2447] via-[#1a365f] to-[#10284b] px-5 py-4 sm:px-6 sm:py-5 text-white flex items-start justify-between gap-4">
+            <div className="flex items-start gap-3 min-w-0">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-yellow-400 text-[#10284b] shadow-sm">
+                {isMentor ? <Video size={18} /> : <BookOpen size={18} />}
+              </span>
+              <div className="min-w-0">
+                <h2 className="text-base sm:text-lg font-black tracking-tight text-white">
+                  {isMentor ? 'Schedule New Online Mentorship' : 'Create New Course'}
+                </h2>
+                <p className="text-xs text-blue-100/80 mt-0.5 leading-relaxed">
+                  {isMentor
+                    ? 'Schedule a live online mentorship session with your assigned mentee(s), upload reference materials, and optionally attach an assignment.'
+                    : 'Choose Face-to-Face or Online, select one or multiple cohorts, upload reference materials, and optionally attach an assignment.'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowCreateForm(false)}
+              aria-label="Close form"
+              className="rounded-xl bg-white/10 hover:bg-white/20 p-2 text-white transition shrink-0"
+            >
+              <X size={16} />
+            </button>
           </div>
+
+          <div className="p-5 sm:p-6 space-y-6">
 
           {/* Delivery Mode Selector (Teachers / Admins only — Mentors are strictly Online) */}
           {!isMentor && (
@@ -1227,11 +1487,7 @@ export default function TeacherMentorshipSection({
             )}
           </div>
 
-          <div className="flex flex-wrap gap-2 pt-2">
-            <button type="submit" disabled={saving} className={buttonClass}>
-              {saving && <LoaderCircle size={15} className="animate-spin" />}
-              <span>{isMentor ? 'Save Mentorship Session' : 'Save Course'}</span>
-            </button>
+          <div className="flex flex-wrap items-center justify-end gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
             <button
               type="button"
               onClick={() => setShowCreateForm(false)}
@@ -1239,34 +1495,91 @@ export default function TeacherMentorshipSection({
             >
               Cancel
             </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="rise-btn-primary inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-xs font-black tracking-wide disabled:opacity-50"
+            >
+              {saving && <LoaderCircle size={15} className="animate-spin" />}
+              <span>{isMentor ? 'Save Mentorship Session' : 'Save Course'}</span>
+            </button>
           </div>
-        </form>
+          </div>
+        </motion.form>
       )}
+      </AnimatePresence>
 
       {/* Sessions / Courses List */}
       {loading ? (
-        <div className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-sm text-slate-500">
-          <LoaderCircle size={18} className="animate-spin" />
-          <span>{isMentor ? 'Loading your online mentorship sessions...' : 'Loading courses...'}</span>
+        <div className="space-y-3.5">
+          {[1, 2, 3].map((n) => (
+            <div
+              key={n}
+              className="rounded-[22px] border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm animate-pulse space-y-3"
+            >
+              <div className="flex items-center gap-3">
+                <div className="h-12 w-12 rounded-2xl bg-slate-200/80 dark:bg-slate-800 shrink-0" />
+                <div className="flex-1 space-y-2">
+                  <div className="h-3 w-40 rounded-full bg-slate-200/80 dark:bg-slate-800" />
+                  <div className="h-4 w-2/3 rounded-full bg-slate-200/80 dark:bg-slate-800" />
+                </div>
+              </div>
+              <div className="flex gap-2">
+                <div className="h-6 w-28 rounded-lg bg-slate-100 dark:bg-slate-800/70" />
+                <div className="h-6 w-32 rounded-lg bg-slate-100 dark:bg-slate-800/70" />
+                <div className="h-6 w-24 rounded-lg bg-slate-100 dark:bg-slate-800/70" />
+              </div>
+            </div>
+          ))}
         </div>
       ) : filteredSessions.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-8 text-center">
-          <CheckCircle2 size={26} className="mx-auto text-blue-900 dark:text-yellow-400" />
-          <h3 className="mt-3 font-black text-slate-900 dark:text-white">
-            {isMentor ? 'No online mentorship sessions scheduled yet' : 'No courses yet'}
-          </h3>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            {canManage
-              ? isMentor
-                ? 'Click "Schedule Online Mentorship" to schedule an online session with your assigned mentee(s).'
-                : 'Click "Create Course" to schedule an Online or Face-to-Face course for one or more cohorts.'
-              : 'Your upcoming Online and Face-to-Face courses will appear here.'}
-          </p>
+        <div className="rounded-[24px] border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-10 text-center space-y-3">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-900 dark:bg-blue-950/60 dark:text-yellow-400">
+            {searchQuery || statusFilter !== 'all' || (!isMentor && modeFilter !== 'all') ? (
+              <Search size={24} />
+            ) : isMentor ? (
+              <Video size={24} />
+            ) : (
+              <BookOpen size={24} />
+            )}
+          </div>
+          <div>
+            <h3 className="text-base font-black text-slate-900 dark:text-white">
+              {searchQuery || statusFilter !== 'all' || (!isMentor && modeFilter !== 'all')
+                ? `No matching ${isMentor ? 'sessions' : 'courses'} found`
+                : isMentor
+                  ? 'No online mentorship sessions scheduled yet'
+                  : 'No courses scheduled yet'}
+            </h3>
+            <p className="mt-1 text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+              {searchQuery || statusFilter !== 'all' || (!isMentor && modeFilter !== 'all')
+                ? 'Try clearing your search or status filter to view all available items.'
+                : canManage
+                  ? isMentor
+                    ? 'Click "Schedule Online Mentorship" to schedule an online session with your assigned mentee(s).'
+                    : 'Click "Create Course" to schedule an Online or Face-to-Face course for one or more cohorts.'
+                  : 'Your upcoming Online and Face-to-Face courses will appear here.'}
+            </p>
+          </div>
+          {(searchQuery || statusFilter !== 'all' || (!isMentor && modeFilter !== 'all')) && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setStatusFilter('all');
+                if (!isMentor) setModeFilter('all');
+              }}
+              className={quietButtonClass}
+            >
+              Reset Filters
+            </button>
+          )}
         </div>
       ) : (
         <div className="space-y-4">
           {filteredSessions.map((session) => {
             const isOnline = session.delivery_mode === 'online';
+            const isLiveNow = isOnline && session.live_room_status === 'LIVE';
             const isExpanded = expandedSessionId === session.id;
             const activeTab = sessionTab[session.id] || 'overview';
             const mySubmission = isScholar
@@ -1275,126 +1588,206 @@ export default function TeacherMentorshipSection({
             const myAttendance = isScholar
               ? (session.attendance || []).find((a) => a.scholar_id === currentUser?.id)
               : null;
+            const attendancePresent = session.attendance_summary?.present || 0;
+            const attendanceTotal = session.scholar_count || 0;
+            const attendancePct = attendanceTotal > 0 ? Math.round((attendancePresent / attendanceTotal) * 100) : 0;
+            const pendingCount = (session.submissions || []).filter((s) => s.status === 'submitted').length;
+            const materialsCount = session.reference_materials?.length || 0;
+
+            const accentBar = isLiveNow
+              ? 'from-emerald-500 via-teal-400 to-emerald-500'
+              : session.status === 'Cancelled'
+                ? 'from-red-400 via-rose-400 to-slate-300'
+                : session.status === 'Completed'
+                  ? 'from-emerald-500 to-blue-800'
+                  : isOnline
+                    ? 'from-indigo-600 via-blue-700 to-sky-400'
+                    : 'from-[#1a365f] via-[#f74f22] to-[#fdc306]';
 
             return (
               <article
                 key={session.id}
-                className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden"
+                className={`rounded-[22px] border bg-white dark:bg-slate-900 shadow-sm hover:shadow-md transition-all overflow-hidden ${
+                  isLiveNow
+                    ? 'border-emerald-300 dark:border-emerald-700/80'
+                    : isExpanded
+                      ? 'border-blue-300 dark:border-blue-800'
+                      : 'border-slate-200/85 dark:border-slate-800'
+                }`}
               >
-                {/* Session Header Card */}
-                <div className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                  <div className="space-y-2 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                          isOnline
-                            ? session.live_room_status === 'LIVE'
-                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700'
-                              : session.live_room_status === 'ENDED'
-                                ? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
-                                : 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800'
-                            : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800'
-                        }`}
-                      >
-                        {isOnline ? (
-                          session.live_room_status === 'LIVE' ? (
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-ping" />
-                          ) : (
-                            <Video size={11} />
-                          )
-                        ) : (
-                          <MapPin size={11} />
-                        )}
-                        {isOnline
-                          ? session.live_room_status === 'LIVE'
-                            ? 'Online · LIVE NOW'
-                            : session.live_room_status === 'ENDED'
-                              ? 'Online · Live Ended'
-                              : 'Online · Live Classroom'
-                          : 'Face-to-Face'}
-                      </span>
-                      <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-blue-50 text-blue-900 dark:bg-blue-950 dark:text-yellow-400">
-                        {session.program_name}
-                      </span>
-                      {!isMentor && session.session_kind === 'mentorship' && (
-                        <span className="px-2.5 py-1 rounded-full text-[10px] font-black bg-purple-50 text-purple-800 dark:bg-purple-950/60 dark:text-purple-300 border border-purple-200/70 dark:border-purple-800">
-                          Mentor Session
-                        </span>
+                {/* Top visual status accent strip */}
+                <div className={`h-1 w-full bg-gradient-to-r ${accentBar}`} />
+
+                {/* Course / Session Header Card */}
+                <div className="p-5 sm:p-6 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+                  <div className="flex items-start gap-3.5 sm:gap-4 min-w-0 flex-1">
+                    {/* Format Icon Badge */}
+                    <div
+                      className={`hidden sm:flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl shadow-sm ${
+                        isLiveNow
+                          ? 'bg-emerald-600 text-white'
+                          : isOnline
+                            ? 'bg-indigo-50 text-indigo-700 border border-indigo-200/70 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800'
+                            : 'bg-[#1a365f] text-[#fdc306]'
+                      }`}
+                    >
+                      {isLiveNow ? (
+                        <Radio size={20} className="animate-pulse" />
+                      ) : isOnline ? (
+                        <Video size={20} />
+                      ) : (
+                        <MapPin size={20} />
                       )}
-                      <span
-                        className={`px-2.5 py-1 rounded-full text-[10px] font-black ${
-                          session.status === 'Completed'
-                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
-                            : session.status === 'Cancelled'
-                              ? 'bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300'
-                              : 'bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                        }`}
-                      >
-                        {session.status}
-                      </span>
                     </div>
 
-                    <h3 className="text-base font-black text-slate-900 dark:text-white">
-                      {session.title}
-                    </h3>
-
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-500 dark:text-slate-400 font-medium">
-                      <span className="inline-flex items-center gap-1">
-                        <Calendar size={13} />
-                        {formatDateTime(session.scheduled_at)}
-                      </span>
-                      {isOnline ? (
+                    <div className="space-y-2 min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                         <span
-                          className={`inline-flex items-center gap-1 font-semibold ${
-                            session.live_room_status === 'LIVE'
-                              ? 'text-emerald-700 dark:text-emerald-400'
-                              : session.live_room_status === 'ENDED'
-                                ? 'text-slate-500 dark:text-slate-400'
-                                : 'text-indigo-700 dark:text-indigo-300'
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                            isOnline
+                              ? isLiveNow
+                                ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700'
+                                : session.live_room_status === 'ENDED'
+                                  ? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                                  : 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800'
+                              : 'bg-orange-50 text-orange-800 dark:bg-orange-950/50 dark:text-orange-300 border border-orange-200/80 dark:border-orange-800'
                           }`}
                         >
-                          {session.live_room_status === 'LIVE' ? <Radio size={13} /> : <Video size={13} />}
-                          {session.live_room_status === 'LIVE'
-                            ? session.live_active_scholars?.length
-                              ? `Live Now · ${session.live_active_scholars.length} in room (${session.live_active_scholars.slice(0, 3).join(', ')}${session.live_active_scholars.length > 3 ? ` +${session.live_active_scholars.length - 3}` : ''})`
-                              : 'Live Classroom Active · Waiting for students'
-                            : session.live_room_status === 'ENDED'
-                              ? `Live Class Ended${session.live_joined_count ? ` · ${session.live_joined_count} attended` : ''}`
-                              : 'Integrated Live Classroom'}
+                          {isOnline ? (
+                            isLiveNow ? (
+                              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-ping" />
+                            ) : (
+                              <Video size={10} />
+                            )
+                          ) : (
+                            <MapPin size={10} />
+                          )}
+                          {isOnline
+                            ? isLiveNow
+                              ? 'Online · LIVE NOW'
+                              : session.live_room_status === 'ENDED'
+                                ? 'Online · Live Ended'
+                                : 'Online · Live Classroom'
+                            : 'Face-to-Face'}
                         </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-200 font-semibold">
-                          <MapPin size={13} /> {session.venue || 'Venue TBA'}
+                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-900 dark:bg-blue-950 dark:text-yellow-400 border border-blue-200/60 dark:border-blue-900">
+                          {session.program_name}
                         </span>
-                      )}
-                      <span className="inline-flex items-center gap-1">
-                        <Users size={13} /> {session.scholar_count} Scholar{session.scholar_count === 1 ? '' : 's'}
-                      </span>
-                      {session.has_assignment && (
-                        <span className="inline-flex items-center gap-1 text-blue-800 dark:text-yellow-400 font-semibold">
-                          <FileText size={13} /> Assignment ({session.submission_count} submitted)
+                        {!isMentor && session.session_kind === 'mentorship' && (
+                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-purple-50 text-purple-800 dark:bg-purple-950/60 dark:text-purple-300 border border-purple-200/70 dark:border-purple-800">
+                            Mentor Session
+                          </span>
+                        )}
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-black ${
+                            session.status === 'Completed'
+                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                              : session.status === 'Cancelled'
+                                ? 'bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300'
+                                : 'bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                          }`}
+                        >
+                          {session.status}
                         </span>
+                      </div>
+
+                      <div>
+                        <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white tracking-tight leading-snug">
+                          {session.title}
+                        </h3>
+                        {session.goal && !isExpanded && (
+                          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 line-clamp-2 max-w-3xl leading-relaxed">
+                            {session.goal}
+                          </p>
+                        )}
+                      </div>
+
+                      {/* Scannable Metadata Pills */}
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px] font-semibold">
+                        <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70 px-2.5 py-1 text-slate-600 dark:text-slate-300">
+                          <Calendar size={12} className="text-slate-400" />
+                          {formatDateTime(session.scheduled_at)}
+                        </span>
+
+                        {isOnline ? (
+                          <span
+                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 ${
+                              isLiveNow
+                                ? 'bg-emerald-50/80 border-emerald-200 text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-300'
+                                : session.live_room_status === 'ENDED'
+                                  ? 'bg-slate-50 border-slate-200/70 text-slate-500 dark:bg-slate-800/60 dark:border-slate-700 dark:text-slate-400'
+                                  : 'bg-indigo-50/70 border-indigo-200/70 text-indigo-700 dark:bg-indigo-950/40 dark:border-indigo-800 dark:text-indigo-300'
+                            }`}
+                          >
+                            {isLiveNow ? <Radio size={12} /> : <Video size={12} />}
+                            {isLiveNow
+                              ? session.live_active_scholars?.length
+                                ? `Live · ${session.live_active_scholars.length} in room`
+                                : 'Live Room Active'
+                              : session.live_room_status === 'ENDED'
+                                ? `Ended${session.live_joined_count ? ` · ${session.live_joined_count} joined` : ''}`
+                                : 'Live Classroom Ready'}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70 px-2.5 py-1 text-slate-700 dark:text-slate-200">
+                            <MapPin size={12} className="text-[#f74f22]" />
+                            {session.venue || 'Venue TBA'}
+                          </span>
+                        )}
+
+                        <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70 px-2.5 py-1 text-slate-600 dark:text-slate-300 tabular-nums">
+                          <Users size={12} className="text-slate-400" />
+                          {session.scholar_count} {isMentor ? (session.scholar_count === 1 ? 'Mentee' : 'Mentees') : (session.scholar_count === 1 ? 'Scholar' : 'Scholars')}
+                        </span>
+
+                        {materialsCount > 0 && (
+                          <span className="inline-flex items-center gap-1 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70 px-2.5 py-1 text-slate-600 dark:text-slate-300 tabular-nums">
+                            <Paperclip size={11} className="text-slate-400" />
+                            {materialsCount} file{materialsCount === 1 ? '' : 's'}
+                          </span>
+                        )}
+
+                        {!isScholar && (session.attendance_summary?.marked || 0) > 0 && (
+                          <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200/70 dark:border-emerald-800/70 px-2.5 py-1 text-emerald-700 dark:text-emerald-300 tabular-nums">
+                            <UserCheck size={12} />
+                            {attendancePresent}/{attendanceTotal} present ({attendancePct}%)
+                          </span>
+                        )}
+
+                        {session.has_assignment && (
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 tabular-nums ${
+                              canManage && pendingCount > 0
+                                ? 'bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-950/50 dark:border-amber-800 dark:text-amber-300'
+                                : 'bg-blue-50/70 border-blue-200/70 text-blue-900 dark:bg-blue-950/40 dark:border-blue-800 dark:text-yellow-400'
+                            }`}
+                          >
+                            <FileText size={11} />
+                            Assignment · {session.submission_count} submitted
+                            {canManage && pendingCount > 0 ? ` (${pendingCount} new)` : ''}
+                          </span>
+                        )}
+                      </div>
+
+                      {session.cohorts?.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          {session.cohorts.map((c) => (
+                            <span
+                              key={c.id}
+                              className="px-2 py-0.5 rounded-md bg-slate-100/90 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-300"
+                            >
+                              {c.name}
+                            </span>
+                          ))}
+                        </div>
                       )}
                     </div>
-
-                    {session.cohorts?.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5 pt-0.5">
-                        {session.cohorts.map((c) => (
-                          <span
-                            key={c.id}
-                            className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-300"
-                          >
-                            {c.name}
-                          </span>
-                        ))}
-                      </div>
-                    )}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0 xl:pl-3">
                     {isOnline && (
                       <>
-                        {session.live_room_status === 'LIVE' ? (
+                        {isLiveNow ? (
                           <button
                             type="button"
                             disabled={launchingId === session.id}
@@ -1425,7 +1818,7 @@ export default function TeacherMentorshipSection({
                             <span>{canManage ? 'Start Live Class' : 'Enter Live Room'}</span>
                           </button>
                         )}
-                        {canManage && session.live_room_status === 'LIVE' && (
+                        {canManage && isLiveNow && (
                           <button
                             type="button"
                             disabled={launchingId === session.id}
@@ -1441,7 +1834,11 @@ export default function TeacherMentorshipSection({
                     <button
                       type="button"
                       onClick={() => openSession(session)}
-                      className={buttonClass}
+                      className={
+                        isExpanded
+                          ? 'inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 px-4 py-2.5 text-xs font-black text-blue-900 dark:text-yellow-400 transition'
+                          : 'rise-btn-primary inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-black transition'
+                      }
                     >
                       <span>
                         {isExpanded
@@ -1695,11 +2092,16 @@ export default function TeacherMentorshipSection({
                                   key={mat.id}
                                   className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800"
                                 >
-                                  <div className="min-w-0">
-                                    <p className="text-xs font-bold text-slate-800 dark:text-white truncate">
-                                      {mat.file_name}
-                                    </p>
-                                    <p className="text-[10px] text-slate-400">{formatFileSize(mat.file_size)}</p>
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-900 dark:bg-blue-950/60 dark:text-yellow-400">
+                                      <FileText size={14} />
+                                    </span>
+                                    <div className="min-w-0">
+                                      <p className="text-xs font-bold text-slate-800 dark:text-white truncate">
+                                        {mat.file_name}
+                                      </p>
+                                      <p className="text-[10px] text-slate-400">{formatFileSize(mat.file_size)}</p>
+                                    </div>
                                   </div>
                                   <div className="flex items-center gap-1.5 shrink-0">
                                     <button
@@ -1788,6 +2190,22 @@ export default function TeacherMentorshipSection({
                                 </button>
                               </div>
                             </div>
+
+                            {/* Visual Attendance Progress Bar */}
+                            {attendanceTotal > 0 && (
+                              <div className="space-y-1.5">
+                                <div className="flex items-center justify-between text-[11px] font-bold">
+                                  <span className="text-slate-500 dark:text-slate-400">Attendance Rate</span>
+                                  <span className="text-emerald-700 dark:text-emerald-400 tabular-nums">{attendancePct}% present</span>
+                                </div>
+                                <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                                  <div
+                                    className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-500"
+                                    style={{ width: `${attendancePct}%` }}
+                                  />
+                                </div>
+                              </div>
+                            )}
 
                             {!(session.scholars || []).length ? (
                               <p className="text-xs text-slate-400 py-6 text-center">
