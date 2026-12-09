@@ -38,7 +38,7 @@ export default function Header({
     courses: 'Courses',
     mentorship: userRole === 'mentor' ? 'Mentorship' : 'Courses',
     'school-reports': 'School reports',
-    assistance: userRole === 'teacher' ? 'Allowance' : 'Support & assistance',
+    assistance: userRole === 'teacher' ? 'Allowance' : userRole === 'ceo' ? 'Payment Approvals' : 'Support & assistance',
   })[currentView] || roleName;
 
   return (

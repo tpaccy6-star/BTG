@@ -52,10 +52,13 @@ function getRoleNavTree(userRole) {
   }
 
   if (userRole === 'ceo') {
+    const ceoProgramChildren = programChildren.map((child) =>
+      child.id === 'assistance' ? { ...child, label: 'Payment Approvals' } : child
+    );
     return [
       { id: 'dashboard', icon: Crown, label: 'Executive Overview', view: 'dashboard', hash: '#/dashboard' },
       { id: 'cohorts', icon: Layers, label: 'Cohorts', view: 'cohorts', hash: '#/cohorts' },
-      { id: 'programs', icon: Database, label: 'Program Suite', view: 'programs', hash: '#/programs', children: programChildren },
+      { id: 'programs', icon: Database, label: 'Program Suite', view: 'programs', hash: '#/programs', children: ceoProgramChildren },
       { id: 'school-reports', icon: Building2, label: 'School Reports', view: 'school-reports', hash: '#/school-reports' },
       { id: 'announcements', icon: Megaphone, label: 'Broadcasts', view: 'announcements', hash: '#/announcements' },
       { id: 'chat', icon: MessageCircle, label: 'Leadership Chat', view: 'chat', hash: '#/chat' },

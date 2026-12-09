@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import AcademicResultsSection from '../components/AcademicResultsSection';
 import ScholarAssistanceSection from '../components/ScholarAssistanceSection';
 import AdminAssistanceSection from '../components/AdminAssistanceSection';
+import CeoAssistanceSection from '../components/CeoAssistanceSection';
 import TeacherMentorshipSection from '../components/TeacherMentorshipSection';
 import { exportAssistancePdf } from '../utils/pdfExports';
 import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
@@ -489,6 +490,22 @@ export default function ProgramWorkspace({
           isLoading={isLoading}
           request={request}
           onReloadSupportRequests={loadSupportRequests}
+          onNotice={(message) => {
+            setError('');
+            setNotice(message);
+          }}
+          onError={(message) => {
+            setNotice('');
+            setError(message);
+          }}
+        />
+      ) : activeView === 'assistance' && isCeo ? (
+        <CeoAssistanceSection
+          records={records}
+          isLoading={isLoading}
+          isSaving={isSaving}
+          request={request}
+          onReload={loadData}
           onNotice={(message) => {
             setError('');
             setNotice(message);
