@@ -36,9 +36,14 @@ import {
   FileText,
   Paperclip,
   Sparkles,
-  AlertCircle
+  AlertCircle,
+  Radio,
+  ArrowUpCircle,
+  ArrowDownCircle,
+  Tv
 } from 'lucide-react';
 import useLiveSession from '../hooks/useLiveSession';
+import HlsBroadcastPlayer from '../components/live/HlsBroadcastPlayer';
 
 const REACTION_EMOJIS = ['👍', '👏', '❤️', '😂', '🎉', '🔥', '🙌', '😮', '💡', '✅'];
 
@@ -1399,6 +1404,11 @@ export default function LiveClassroomView({ sessionId, currentUser, onExit }) {
     setMediaWarning,
     isEnded,
     isKicked,
+    transport,
+    broadcastMode,
+    hlsPlaybackUrl,
+    canPublish,
+    sfuConfigured,
     localStream,
     screenStream,
     isAudioMuted,
@@ -1411,6 +1421,8 @@ export default function LiveClassroomView({ sessionId, currentUser, onExit }) {
     toggleAudio,
     toggleVideo,
     toggleScreenShare,
+    updateBroadcastMode,
+    setStageSpeaker,
     sendChatMessage,
     sendReaction,
     toggleHand,
@@ -1422,6 +1434,11 @@ export default function LiveClassroomView({ sessionId, currentUser, onExit }) {
   const [activeDrawer, setActiveDrawer] = useState(null); // null | 'chat' | 'participants'
   const [showReactions, setShowReactions] = useState(false);
   const [showLeaveModal, setShowLeaveModal] = useState(false);
+  const [showBroadcastModal, setShowBroadcastModal] = useState(false);
+  const [draftMode, setDraftMode] = useState('INTERACTIVE');
+  const [draftHlsUrl, setDraftHlsUrl] = useState('');
+  const [savingBroadcast, setSavingBroadcast] = useState(false);
+  const [broadcastErr, setBroadcastErr] = useState('');
   const [chatInput, setChatInput] = useState('');
   const [unreadChat, setUnreadChat] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -1491,6 +1508,25 @@ export default function LiveClassroomView({ sessionId, currentUser, onExit }) {
   const isPresentationMode = Boolean(isScreenSharing || activeRemotePresenter);
   const totalParticipants = 1 + peers.length;
   const raisedHandsCount = (isHandRaised ? 1 : 0) + peers.filter((p) => p.isHandRaised).length;
+  const isWebinarOrHls = broadcastMode === 'WEBINAR' || broadcastMode === 'HLS';
+  const stagePeers = useMemo(
+    () => (isWebinarOrHls ? sortedPeers.filter((p) => p.isHost || p.onStage) : sortedPeers),
+    [isWebinarOrHls, sortedPeers]
+  );
+  const audienceCount = isWebinarOrHls
+    ? sortedPeers.filter((p) => !p.isHost && !p.onStage).length + (canPublish ? 0 : 1)
+    : 0;
+  const visibleStageTiles = stagePeers.length + (canPublish ? 1 : 0);
+  const transportBadgeLabel =
+    transport === 'HLS'
+      ? 'HLS Broadcast'
+      : transport === 'LIVEKIT_SFU'
+        ? (broadcastMode === 'WEBINAR' ? 'SFU · Webinar' : broadcastMode === 'HLS' ? 'SFU · HLS Stage' : 'SFU · LiveKit')
+        : broadcastMode === 'WEBINAR'
+          ? 'Webinar · Star'
+          : broadcastMode === 'HLS'
+            ? 'HLS · Stage'
+            : 'P2P Adaptive';
 
   // --- 4-Stage Guards ---
   if (isLoading) {
@@ -1555,15 +1591,15 @@ export default function LiveClassroomView({ sessionId, currentUser, onExit }) {
     );
   }
 
-  // Adaptive Group Grid classes
+  // Adaptive Group Grid classes (uses visibleStageTiles so Webinar audiences don't flood the grid)
   const groupGridClass =
-    totalParticipants <= 1
+    visibleStageTiles <= 1
       ? 'grid-cols-1 max-w-4xl mx-auto'
-      : totalParticipants === 2
+      : visibleStageTiles === 2
       ? 'grid-cols-1 md:grid-cols-2'
-      : totalParticipants <= 4
+      : visibleStageTiles <= 4
       ? 'grid-cols-1 sm:grid-cols-2'
-      : totalParticipants <= 6
+      : visibleStageTiles <= 6
       ? 'grid-cols-2 lg:grid-cols-3'
       : 'grid-cols-2 lg:grid-cols-4';
 
@@ -1616,6 +1652,34 @@ export default function LiveClassroomView({ sessionId, currentUser, onExit }) {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <span
+            className={`hidden md:inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-black ${
+              transport === 'LIVEKIT_SFU'
+                ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                : transport === 'HLS'
+                  ? 'bg-rose-500/15 border-rose-400/35 text-rose-300'
+                  : 'bg-white/5 border-white/10 text-slate-300'
+            }`}
+          >
+            <Radio size={11} />
+            {transportBadgeLabel}
+          </span>
+          {isHost && (
+            <button
+              type="button"
+              onClick={() => {
+                setDraftMode(broadcastMode);
+                setDraftHlsUrl(hlsPlaybackUrl || '');
+                setBroadcastErr('');
+                setShowBroadcastModal(true);
+              }}
+              title="Switch Classroom / Webinar / HLS Broadcast mode"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-yellow-400/15 hover:bg-yellow-400/25 border border-yellow-400/35 px-2.5 py-1 text-[11px] font-black text-yellow-300 transition"
+            >
+              <Tv size={12} />
+              <span className="hidden sm:inline">Mode</span>
+            </button>
+          )}
           <span className="inline-flex items-center gap-1.5 rounded-xl bg-white/5 border border-white/10 px-2.5 py-1 text-xs font-bold text-slate-200 tabular-nums">
             <Clock size={12} className="text-yellow-400" />
             {formatTimer(elapsedSec)}
@@ -1651,7 +1715,27 @@ export default function LiveClassroomView({ sessionId, currentUser, onExit }) {
       {/* Main Stage + Optional Side Drawer */}
       <div className="flex-1 flex min-h-0 overflow-hidden relative">
         <div className="flex-1 min-w-0 p-3 sm:p-4 overflow-hidden flex flex-col">
-          {isPresentationMode ? (
+          {transport === 'HLS' ? (
+            /* Layout 0: Ultra-Scale HLS Broadcast Player (500–1,000+ viewers) */
+            <div className="flex-1 min-h-0 flex flex-col gap-2">
+              <div className="flex-1 min-h-0">
+                <HlsBroadcastPlayer
+                  src={hlsPlaybackUrl}
+                  title={session?.title || 'Live Broadcast'}
+                  hostName={session?.hostName || ''}
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-white/5 border border-white/10 px-3 py-2 text-[11px] text-slate-300">
+                <span className="inline-flex items-center gap-1.5 font-bold">
+                  <Radio size={12} className="text-rose-400" />
+                  Watching HLS Broadcast · {totalParticipants} in room
+                </span>
+                <span className="text-slate-400 hidden sm:inline">
+                  Raise your hand if you want the host to invite you on stage.
+                </span>
+              </div>
+            </div>
+          ) : isPresentationMode ? (
             /* Layout 1: Screen-Share Presentation Stage */
             <div className="flex-1 flex flex-col lg:flex-row gap-3 min-h-0">
               <div className="flex-1 min-h-0">
@@ -1716,20 +1800,41 @@ export default function LiveClassroomView({ sessionId, currentUser, onExit }) {
               </div>
             </div>
           ) : (
-            /* Layout 3: Adaptive Group Grid (Raised hands sorted first) */
-            <div className={`grid flex-1 min-h-0 gap-3 auto-rows-fr ${groupGridClass}`}>
-              {sortedPeers.map((peer) => (
-                <RemoteVideoTile key={peer.socketId} peer={peer} />
-              ))}
-              <LocalVideoTile
-                stream={localStream}
-                currentUser={currentUser}
-                isAudioMuted={isAudioMuted}
-                isVideoOff={isVideoOff}
-                isScreenSharing={false}
-                isHandRaised={isHandRaised}
-                isHost={isHost}
-              />
+            /* Layout 3: Adaptive Group Grid (Stage speakers only in Webinar/HLS mode) */
+            <div className="flex-1 min-h-0 flex flex-col gap-2">
+              <div className={`grid flex-1 min-h-0 gap-3 auto-rows-fr ${groupGridClass}`}>
+                {stagePeers.map((peer) => (
+                  <RemoteVideoTile key={peer.socketId} peer={peer} />
+                ))}
+                {canPublish && (
+                  <LocalVideoTile
+                    stream={localStream}
+                    currentUser={currentUser}
+                    isAudioMuted={isAudioMuted}
+                    isVideoOff={isVideoOff}
+                    isScreenSharing={false}
+                    isHandRaised={isHandRaised}
+                    isHost={isHost}
+                  />
+                )}
+                {!canPublish && stagePeers.length === 0 && (
+                  <div className="h-full w-full rounded-2xl border border-white/10 bg-[#13233b] flex flex-col items-center justify-center gap-2 p-6 text-center">
+                    <Radio size={32} className="text-yellow-400" />
+                    <p className="text-sm font-black text-white">Waiting for host to join the stage…</p>
+                    <p className="text-xs text-slate-400">You are connected to the webinar audience.</p>
+                  </div>
+                )}
+              </div>
+              {isWebinarOrHls && (
+                <div className="flex items-center justify-between gap-2 rounded-xl bg-white/5 border border-white/10 px-3 py-1.5 text-[11px] text-slate-300 shrink-0">
+                  <span className="font-bold">
+                    {broadcastMode === 'HLS' ? 'HLS Broadcast Stage' : 'Webinar Stage'} · {visibleStageTiles} on stage · {audienceCount} audience
+                  </span>
+                  {!canPublish && (
+                    <span className="text-yellow-300 font-bold">Audience mode · Raise hand to speak</span>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1822,9 +1927,33 @@ export default function LiveClassroomView({ sessionId, currentUser, onExit }) {
                   >
                     <div className="min-w-0">
                       <p className="font-bold text-white truncate">{peer.name}</p>
-                      <p className="text-[10px] text-slate-400">{peer.isHost ? 'Host' : 'Scholar'}</p>
+                      <p className="text-[10px] text-slate-400">
+                        {peer.isHost
+                          ? 'Host'
+                          : isWebinarOrHls
+                            ? (peer.onStage ? 'On Stage · Speaker' : 'Audience')
+                            : 'Scholar'}
+                      </p>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
+                      {isHost && !peer.isHost && isWebinarOrHls && (
+                        <button
+                          type="button"
+                          onClick={() => setStageSpeaker(peer.userId, !peer.onStage)}
+                          title={peer.onStage ? 'Move back to audience' : 'Invite to stage to speak'}
+                          className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold transition ${
+                            peer.onStage
+                              ? 'bg-slate-700 text-slate-200 hover:bg-slate-600'
+                              : 'bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30'
+                          }`}
+                        >
+                          {peer.onStage ? (
+                            <><ArrowDownCircle size={12} /> Off Stage</>
+                          ) : (
+                            <><ArrowUpCircle size={12} /> Stage</>
+                          )}
+                        </button>
+                      )}
                       {peer.isHandRaised && (
                         isHost ? (
                           <button
@@ -1889,44 +2018,53 @@ export default function LiveClassroomView({ sessionId, currentUser, onExit }) {
         )}
 
         <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-center gap-2 sm:gap-3">
-          <button
-            type="button"
-            onClick={toggleAudio}
-            title={isAudioMuted ? 'Unmute microphone' : 'Mute microphone'}
-            className={`flex h-11 w-11 sm:h-12 sm:w-12 items-center justify-center rounded-2xl transition ${
-              isAudioMuted
-                ? 'bg-red-500 text-white hover:bg-red-600'
-                : 'bg-white/10 text-white hover:bg-white/20'
-            }`}
-          >
-            {isAudioMuted ? <MicOff size={19} /> : <Mic size={19} />}
-          </button>
+          {canPublish ? (
+            <>
+              <button
+                type="button"
+                onClick={toggleAudio}
+                title={isAudioMuted ? 'Unmute microphone' : 'Mute microphone'}
+                className={`flex h-11 w-11 sm:h-12 sm:w-12 items-center justify-center rounded-2xl transition ${
+                  isAudioMuted
+                    ? 'bg-red-500 text-white hover:bg-red-600'
+                    : 'bg-white/10 text-white hover:bg-white/20'
+                }`}
+              >
+                {isAudioMuted ? <MicOff size={19} /> : <Mic size={19} />}
+              </button>
 
-          <button
-            type="button"
-            onClick={toggleVideo}
-            title={isVideoOff ? 'Turn camera on' : 'Turn camera off'}
-            className={`flex h-11 w-11 sm:h-12 sm:w-12 items-center justify-center rounded-2xl transition ${
-              isVideoOff
-                ? 'bg-red-500 text-white hover:bg-red-600'
-                : 'bg-white/10 text-white hover:bg-white/20'
-            }`}
-          >
-            {isVideoOff ? <VideoOff size={19} /> : <Video size={19} />}
-          </button>
+              <button
+                type="button"
+                onClick={toggleVideo}
+                title={isVideoOff ? 'Turn camera on' : 'Turn camera off'}
+                className={`flex h-11 w-11 sm:h-12 sm:w-12 items-center justify-center rounded-2xl transition ${
+                  isVideoOff
+                    ? 'bg-red-500 text-white hover:bg-red-600'
+                    : 'bg-white/10 text-white hover:bg-white/20'
+                }`}
+              >
+                {isVideoOff ? <VideoOff size={19} /> : <Video size={19} />}
+              </button>
 
-          <button
-            type="button"
-            onClick={toggleScreenShare}
-            title={isScreenSharing ? 'Stop sharing screen' : 'Share screen'}
-            className={`flex h-11 w-11 sm:h-12 sm:w-12 items-center justify-center rounded-2xl transition ${
-              isScreenSharing
-                ? 'bg-emerald-500 text-white hover:bg-emerald-600'
-                : 'bg-white/10 text-white hover:bg-white/20'
-            }`}
-          >
-            {isScreenSharing ? <MonitorOff size={19} /> : <MonitorUp size={19} />}
-          </button>
+              <button
+                type="button"
+                onClick={toggleScreenShare}
+                title={isScreenSharing ? 'Stop sharing screen' : 'Share screen'}
+                className={`flex h-11 w-11 sm:h-12 sm:w-12 items-center justify-center rounded-2xl transition ${
+                  isScreenSharing
+                    ? 'bg-emerald-500 text-white hover:bg-emerald-600'
+                    : 'bg-white/10 text-white hover:bg-white/20'
+                }`}
+              >
+                {isScreenSharing ? <MonitorOff size={19} /> : <MonitorUp size={19} />}
+              </button>
+            </>
+          ) : (
+            <span className="hidden sm:inline-flex items-center gap-1.5 rounded-2xl bg-white/5 border border-white/10 px-3 py-2.5 text-[11px] font-bold text-slate-300">
+              <Radio size={13} className="text-yellow-400" />
+              Audience View
+            </span>
+          )}
 
           <button
             type="button"
@@ -2004,6 +2142,131 @@ export default function LiveClassroomView({ sessionId, currentUser, onExit }) {
           </button>
         </div>
       </footer>
+
+      {/* Host Broadcast Mode Modal (SFU Interactive / Webinar Stage / HLS Broadcast) */}
+      {showBroadcastModal && isHost && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+          onClick={() => setShowBroadcastModal(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl border border-white/15 bg-[#12223a] p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-black text-white flex items-center gap-2">
+                <Radio size={17} className="text-yellow-400" />
+                Classroom &amp; Broadcast Mode
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowBroadcastModal(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="rounded-xl bg-white/5 border border-white/10 px-3 py-2 text-[11px] text-slate-300">
+              Media engine:{' '}
+              <strong className={sfuConfigured ? 'text-emerald-300' : 'text-yellow-300'}>
+                {sfuConfigured ? 'LiveKit SFU Active (50–500+ scale)' : 'Adaptive P2P Fallback (set LIVEKIT_* env for 150+ SFU)'}
+              </strong>
+            </div>
+
+            <div className="space-y-2">
+              {[
+                {
+                  id: 'INTERACTIVE',
+                  title: 'Interactive Classroom',
+                  desc: sfuConfigured
+                    ? 'All participants can share mic & camera via LiveKit SFU (50–150+ users).'
+                    : 'All participants can share mic & camera with adaptive bitrate.'
+                },
+                {
+                  id: 'WEBINAR',
+                  title: 'Webinar Stage Mode',
+                  desc: 'Only Host & invited Stage speakers publish video/audio. Audience watches, chats & raises hands (150–500+ users).'
+                },
+                {
+                  id: 'HLS',
+                  title: 'Ultra-Scale HLS Broadcast',
+                  desc: 'Audience watches via HLS (.m3u8) CDN stream with live chat & stage promotion (500–1,000+ viewers).'
+                }
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setDraftMode(opt.id)}
+                  className={`w-full text-left rounded-2xl border p-3 transition ${
+                    draftMode === opt.id
+                      ? 'border-yellow-400 bg-yellow-400/10'
+                      : 'border-white/10 bg-white/5 hover:bg-white/10'
+                  }`}
+                >
+                  <p className="text-xs font-black text-white">{opt.title}</p>
+                  <p className="text-[11px] text-slate-300 mt-0.5 leading-snug">{opt.desc}</p>
+                </button>
+              ))}
+            </div>
+
+            {draftMode === 'HLS' && (
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold text-slate-300 block">
+                  HLS Playback URL (.m3u8)
+                </label>
+                <input
+                  type="url"
+                  value={draftHlsUrl}
+                  onChange={(e) => setDraftHlsUrl(e.target.value)}
+                  placeholder="https://stream.example.com/live/index.m3u8"
+                  className="w-full rounded-xl border border-white/15 bg-slate-950/60 px-3 py-2 text-xs text-white placeholder:text-slate-500 outline-none focus:border-yellow-400"
+                />
+                <p className="text-[10.5px] text-slate-400">
+                  Leave empty to fall back to Webinar Stage until an HLS stream URL is attached.
+                </p>
+              </div>
+            )}
+
+            {broadcastErr && (
+              <p className="text-xs font-bold text-rose-400">{broadcastErr}</p>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowBroadcastModal(false)}
+                className="rounded-xl px-4 py-2 text-xs font-bold text-slate-300 hover:text-white"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={savingBroadcast}
+                onClick={async () => {
+                  setSavingBroadcast(true);
+                  setBroadcastErr('');
+                  const result = await updateBroadcastMode({
+                    broadcastMode: draftMode,
+                    hlsPlaybackUrl: draftMode === 'HLS' ? draftHlsUrl.trim() : null
+                  });
+                  setSavingBroadcast(false);
+                  if (!result?.ok) {
+                    setBroadcastErr(result?.error || 'Could not update broadcast mode.');
+                  } else {
+                    setShowBroadcastModal(false);
+                  }
+                }}
+                className="rounded-xl bg-yellow-400 hover:bg-yellow-300 px-4 py-2 text-xs font-black text-blue-950 disabled:opacity-50"
+              >
+                {savingBroadcast ? 'Applying…' : 'Apply Mode'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Leave / End Session Confirmation Modal */}
       {showLeaveModal && (

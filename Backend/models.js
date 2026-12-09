@@ -1393,6 +1393,27 @@ export const LiveSession = sequelize.define('LiveSession', {
     allowNull: false,
     defaultValue: 'GROUP' // 'ONE_ON_ONE' | 'GROUP'
   },
+  broadcastMode: {
+    type: DataTypes.STRING(24),
+    allowNull: false,
+    defaultValue: 'INTERACTIVE', // 'INTERACTIVE' | 'WEBINAR' | 'HLS'
+    field: 'broadcast_mode'
+  },
+  hlsPlaybackUrl: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+    field: 'hls_playback_url'
+  },
+  hlsEgressId: {
+    type: DataTypes.STRING(120),
+    allowNull: true,
+    field: 'hls_egress_id'
+  },
+  stageSpeakerIdsJson: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+    field: 'stage_speaker_ids_json'
+  },
   status: {
     type: DataTypes.STRING(20),
     allowNull: false,

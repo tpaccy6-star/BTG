@@ -16,8 +16,19 @@ import {
   getLiveIO,
   getLiveRoomParticipants,
   isHostRole,
+  updateRoomStageSpeaker,
   verifyLiveSessionAccess
 } from '../sockets/liveClassroom.js';
+import {
+  createLiveKitToken,
+  getLiveKitConfig,
+  getMediaCapabilities,
+  isLiveKitConfigured,
+  normalizeBroadcastMode,
+  parseStageSpeakerIds,
+  sanitizeHlsUrl,
+  updateLiveKitParticipantPermissions
+} from '../services/liveMediaService.js';
 
 const router = express.Router();
 router.use(authenticateToken);
@@ -66,6 +77,11 @@ function serializeSession(session, currentUserId = null, { isHostView = true } =
     title: plain.title,
     topic: plain.topic || '',
     type: plain.type,
+    broadcastMode: normalizeBroadcastMode(plain.broadcastMode),
+    hlsPlaybackUrl: plain.hlsPlaybackUrl || null,
+    hlsEgressId: plain.hlsEgressId || null,
+    stageSpeakerIds: parseStageSpeakerIds(plain.stageSpeakerIdsJson),
+    sfuConfigured: isLiveKitConfigured(),
     status: plain.status,
     scheduledAt: plain.scheduledAt,
     startedAt: plain.startedAt,
@@ -134,6 +150,11 @@ function sortSessions(list) {
     return new Date(b.startedAt || b.createdAt) - new Date(a.startedAt || a.createdAt);
   });
 }
+
+// 0. Live Media Capabilities (LiveKit SFU / Webinar / HLS status)
+router.get('/capabilities', (req, res) => {
+  res.json(getMediaCapabilities());
+});
 
 // 1. Searchable scholars & cohorts list for inviting into a Live Classroom
 router.get('/scholars', async (req, res) => {
@@ -208,6 +229,8 @@ router.post('/', async (req, res) => {
       title,
       topic = '',
       type = 'GROUP',
+      broadcastMode = 'INTERACTIVE',
+      hlsPlaybackUrl = null,
       scheduledAt = null,
       cohortId = null,
       scholarIds = []
@@ -218,6 +241,12 @@ router.post('/', async (req, res) => {
       return res.status(422).json({ error: 'Enter a valid class title (2–255 characters).' });
     }
     const cleanType = type === 'ONE_ON_ONE' ? 'ONE_ON_ONE' : 'GROUP';
+    const cleanBroadcastMode = cleanType === 'ONE_ON_ONE'
+      ? 'INTERACTIVE'
+      : normalizeBroadcastMode(broadcastMode);
+    const cleanHlsUrl = sanitizeHlsUrl(hlsPlaybackUrl) || (
+      cleanBroadcastMode === 'HLS' ? getLiveKitConfig().defaultHlsUrl || null : null
+    );
 
     let finalScholarIds = Array.isArray(scholarIds)
       ? [...new Set(scholarIds.filter((id) => typeof id === 'string' && id.trim()))]
@@ -281,6 +310,8 @@ router.post('/', async (req, res) => {
       title: cleanTitle,
       topic: String(topic || '').trim() || null,
       type: cleanType,
+      broadcastMode: cleanBroadcastMode,
+      hlsPlaybackUrl: cleanHlsUrl,
       status: 'UPCOMING',
       scheduledAt: parsedScheduledAt
     });
@@ -590,6 +621,187 @@ router.post('/:id/remove-participant', async (req, res) => {
   } catch (err) {
     console.error('Error removing participant from live session:', err);
     res.status(500).json({ error: 'Failed to remove participant.' });
+  }
+});
+
+// 9. Mint LiveKit SFU Token / Resolve Optimal Media Transport (SFU, Webinar, HLS, or Adaptive P2P Fallback)
+router.post('/:id/media-token', async (req, res) => {
+  try {
+    const access = await verifyLiveSessionAccess(req.params.id, req.user);
+    if (!access.allowed) {
+      return res.status(access.status || 403).json({
+        error: access.reason,
+        kicked: Boolean(access.kicked)
+      });
+    }
+
+    const { session, isHost } = access;
+    if (session.status === 'ENDED') {
+      return res.status(400).json({ error: 'This live classroom has ended.', ended: true });
+    }
+
+    const broadcastMode = normalizeBroadcastMode(session.broadcastMode);
+    const stageSpeakerIds = parseStageSpeakerIds(session.stageSpeakerIdsJson);
+    const isStageSpeaker = isHost || stageSpeakerIds.includes(req.user.id);
+    const canPublish = broadcastMode === 'INTERACTIVE' || isStageSpeaker;
+    const hlsUrl = sanitizeHlsUrl(session.hlsPlaybackUrl) || (
+      broadcastMode === 'HLS' ? getLiveKitConfig().defaultHlsUrl || null : null
+    );
+
+    // Ultra-scale HLS viewer transport (500–1,000+ viewers)
+    if (broadcastMode === 'HLS' && !isStageSpeaker && hlsUrl) {
+      return res.json({
+        transport: 'HLS',
+        broadcastMode,
+        canPublish: false,
+        isStageSpeaker: false,
+        hlsPlaybackUrl: hlsUrl,
+        stageSpeakerIds,
+        sfuConfigured: isLiveKitConfigured()
+      });
+    }
+
+    // LiveKit SFU transport (50–150+ interactive / 150–500+ webinar viewers)
+    if (isLiveKitConfigured()) {
+      const account = await User.findByPk(req.user.id, {
+        attributes: ['id', 'name', 'role', 'initials', 'avatarUrl']
+      });
+      const lk = await createLiveKitToken({
+        sessionId: session.id,
+        user: account || req.user,
+        isHost,
+        canPublish,
+        broadcastMode
+      });
+      return res.json({
+        transport: 'LIVEKIT_SFU',
+        broadcastMode,
+        canPublish,
+        isStageSpeaker,
+        hlsPlaybackUrl: hlsUrl,
+        stageSpeakerIds,
+        sfuConfigured: true,
+        ...lk
+      });
+    }
+
+    // Graceful Adaptive P2P Fallback (Host-Star for Webinar/HLS, Capped Mesh for Interactive)
+    return res.json({
+      transport: broadcastMode === 'INTERACTIVE' ? 'P2P_MESH' : 'P2P_STAR',
+      broadcastMode,
+      canPublish,
+      isStageSpeaker,
+      hlsPlaybackUrl: hlsUrl,
+      stageSpeakerIds,
+      sfuConfigured: false,
+      recommendedMaxVideoBitrateKbps: broadcastMode === 'INTERACTIVE' ? 450 : 900
+    });
+  } catch (err) {
+    console.error('Error generating live media token:', err);
+    res.status(500).json({ error: 'Failed to initialize live media transport.' });
+  }
+});
+
+// 10. Switch Broadcast Mode (INTERACTIVE / WEBINAR / HLS) & HLS Stream URL Live
+router.patch('/:id/broadcast', async (req, res) => {
+  if (!isHostRole(req.user.role)) {
+    return res.status(403).json({ error: 'Host access required.' });
+  }
+
+  try {
+    const session = await LiveSession.findByPk(req.params.id, { include: sessionIncludes() });
+    if (!session) return res.status(404).json({ error: 'Live classroom not found.' });
+    if (req.user.role !== 'admin' && req.user.role !== 'teacher' && session.hostId !== req.user.id) {
+      return res.status(403).json({ error: 'Only the host, teacher, or administrator can change broadcast mode.' });
+    }
+
+    const updates = {};
+    if (req.body?.broadcastMode !== undefined) {
+      updates.broadcastMode = normalizeBroadcastMode(req.body.broadcastMode);
+    }
+    if (req.body?.hlsPlaybackUrl !== undefined) {
+      const raw = String(req.body.hlsPlaybackUrl || '').trim();
+      if (!raw) {
+        updates.hlsPlaybackUrl = null;
+      } else {
+        const clean = sanitizeHlsUrl(raw);
+        if (!clean) {
+          return res.status(422).json({ error: 'Enter a valid HTTP/HTTPS HLS (.m3u8) stream URL.' });
+        }
+        updates.hlsPlaybackUrl = clean;
+      }
+    }
+
+    await session.update(updates);
+    const reloaded = await LiveSession.findByPk(session.id, { include: sessionIncludes() });
+    const serialized = serializeSession(reloaded, req.user.id);
+
+    const io = getLiveIO();
+    if (io) {
+      io.to(`room:live-session:${session.id}`).emit('live:broadcast-config-changed', {
+        sessionId: session.id,
+        broadcastMode: serialized.broadcastMode,
+        hlsPlaybackUrl: serialized.hlsPlaybackUrl,
+        stageSpeakerIds: serialized.stageSpeakerIds
+      });
+    }
+
+    res.json({ session: serialized });
+  } catch (err) {
+    console.error('Error updating broadcast mode:', err);
+    res.status(500).json({ error: 'Failed to update broadcast settings.' });
+  }
+});
+
+// 11. Webinar / HLS Stage Promotion (Invite Scholar to Stage / Move Back to Audience)
+router.post('/:id/stage', async (req, res) => {
+  if (!isHostRole(req.user.role)) {
+    return res.status(403).json({ error: 'Host access required.' });
+  }
+
+  try {
+    const { userId, onStage = true } = req.body || {};
+    if (!userId) return res.status(422).json({ error: 'userId is required.' });
+
+    const session = await LiveSession.findByPk(req.params.id);
+    if (!session) return res.status(404).json({ error: 'Live classroom not found.' });
+    if (req.user.role !== 'admin' && req.user.role !== 'teacher' && session.hostId !== req.user.id) {
+      return res.status(403).json({ error: 'Only the host, teacher, or administrator can manage stage speakers.' });
+    }
+
+    const current = new Set(parseStageSpeakerIds(session.stageSpeakerIdsJson));
+    if (onStage) current.add(userId);
+    else current.delete(userId);
+    const nextList = Array.from(current);
+
+    await session.update({ stageSpeakerIdsJson: JSON.stringify(nextList) });
+    updateRoomStageSpeaker(session.id, userId, Boolean(onStage));
+
+    // Sync LiveKit SFU publish permission dynamically if configured
+    if (isLiveKitConfigured()) {
+      await updateLiveKitParticipantPermissions({
+        sessionId: session.id,
+        identity: userId,
+        canPublish: Boolean(onStage) || normalizeBroadcastMode(session.broadcastMode) === 'INTERACTIVE'
+      });
+    }
+
+    const io = getLiveIO();
+    if (io) {
+      const payload = {
+        sessionId: session.id,
+        userId,
+        onStage: Boolean(onStage),
+        stageSpeakerIds: nextList
+      };
+      io.to(`room:live-session:${session.id}`).emit('live:stage-updated', payload);
+      io.to(`user:${userId}`).emit('live:stage-updated', payload);
+    }
+
+    res.json({ success: true, userId, onStage: Boolean(onStage), stageSpeakerIds: nextList });
+  } catch (err) {
+    console.error('Error updating stage speaker:', err);
+    res.status(500).json({ error: 'Failed to update stage speaker.' });
   }
 });
 

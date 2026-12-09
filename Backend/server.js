@@ -25,6 +25,7 @@ import models, {
   Cohort,
   ProgramAcademicResult,
   MentorshipSession,
+  LiveSession,
   ChatChannelSetting
 } from './models.js';
 import {
@@ -331,6 +332,27 @@ const initApp = async () => {
             type: MentorshipSession.rawAttributes.liveSessionId.type,
             allowNull: true
           });
+        }
+      }
+
+      if (existingTables.has('live_sessions')) {
+        const lsTableName = LiveSession.getTableName();
+        const lsTable = await qi.describeTable(lsTableName);
+        const liveSessionAdditions = [
+          { column: 'broadcast_mode', attr: 'broadcastMode' },
+          { column: 'hls_playback_url', attr: 'hlsPlaybackUrl' },
+          { column: 'hls_egress_id', attr: 'hlsEgressId' },
+          { column: 'stage_speaker_ids_json', attr: 'stageSpeakerIdsJson' }
+        ];
+        for (const { column, attr } of liveSessionAdditions) {
+          if (!lsTable[column] && LiveSession.rawAttributes[attr]) {
+            const spec = LiveSession.rawAttributes[attr];
+            await qi.addColumn(lsTableName, column, {
+              type: spec.type,
+              allowNull: spec.allowNull !== false,
+              ...(spec.defaultValue !== undefined ? { defaultValue: spec.defaultValue } : {})
+            });
+          }
         }
       }
 

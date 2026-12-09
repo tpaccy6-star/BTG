@@ -9,6 +9,10 @@ import {
   User
 } from '../models.js';
 import { invalidateCacheTags } from '../services/dbCache.js';
+import {
+  normalizeBroadcastMode,
+  parseStageSpeakerIds
+} from '../services/liveMediaService.js';
 
 // In-memory active room presence: Map<sessionId, Map<socketId, ParticipantInfo>>
 const activeRooms = new Map();
@@ -29,6 +33,17 @@ export function clearLiveRoom(sessionId) {
     model: 'LiveSession',
     action: 'roomClear'
   });
+}
+
+export function updateRoomStageSpeaker(sessionId, userId, onStage) {
+  const room = activeRooms.get(sessionId);
+  if (!room) return;
+  for (const info of room.values()) {
+    if (info.userId === userId) {
+      info.onStage = Boolean(onStage);
+      if (onStage) info.isHandRaised = false;
+    }
+  }
 }
 
 export function isHostRole(role) {
@@ -289,6 +304,9 @@ export function attachLiveClassroomSocket(io, jwtSecret) {
         }
 
         const existingPeers = Array.from(roomMap.values()).filter((p) => p.socketId !== socket.id);
+        const stageSpeakerIds = parseStageSpeakerIds(session.stageSpeakerIdsJson);
+        const broadcastMode = normalizeBroadcastMode(session.broadcastMode);
+        const onStage = isHost || broadcastMode === 'INTERACTIVE' || stageSpeakerIds.includes(user.id);
         const { firstName, lastName } = splitName(user.name);
         const participantInfo = {
           socketId: socket.id,
@@ -301,6 +319,7 @@ export function attachLiveClassroomSocket(io, jwtSecret) {
           initials: user.initials || user.name?.slice(0, 2).toUpperCase() || 'U',
           role: user.role,
           isHost,
+          onStage,
           isAudioMuted: Boolean(payload.isAudioMuted),
           isVideoOff: Boolean(payload.isVideoOff),
           isScreenSharing: false,
@@ -323,6 +342,9 @@ export function attachLiveClassroomSocket(io, jwtSecret) {
         const joinedPayload = {
           sessionId,
           status: session.status,
+          broadcastMode,
+          hlsPlaybackUrl: session.hlsPlaybackUrl || null,
+          stageSpeakerIds,
           self: participantInfo,
           peers: existingPeers
         };
