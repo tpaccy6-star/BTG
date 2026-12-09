@@ -8,6 +8,7 @@ import {
   Notification,
   User
 } from '../models.js';
+import { invalidateCacheTags } from '../services/dbCache.js';
 
 // In-memory active room presence: Map<sessionId, Map<socketId, ParticipantInfo>>
 const activeRooms = new Map();
@@ -24,6 +25,10 @@ export function getLiveRoomParticipants(sessionId) {
 
 export function clearLiveRoom(sessionId) {
   activeRooms.delete(sessionId);
+  invalidateCacheTags(['live-sessions', 'mentorship-sessions', 'program:dashboard'], {
+    model: 'LiveSession',
+    action: 'roomClear'
+  });
 }
 
 export function isHostRole(role) {
@@ -145,6 +150,10 @@ export function attachLiveClassroomSocket(io, jwtSecret) {
             }
           ).catch((err) => console.error('Failed marking live participant LEFT:', err));
         }
+        invalidateCacheTags(['live-sessions', 'mentorship-sessions'], {
+          model: 'LiveSessionParticipant',
+          action: 'leave'
+        });
       }
     };
 
@@ -305,6 +314,10 @@ export function attachLiveClassroomSocket(io, jwtSecret) {
         // Notify existing peers
         socket.to(`room:live-session:${sessionId}`).emit('live:user-joined', {
           peer: participantInfo
+        });
+        invalidateCacheTags(['live-sessions', 'mentorship-sessions'], {
+          model: 'LiveSessionParticipant',
+          action: 'join'
         });
 
         const joinedPayload = {

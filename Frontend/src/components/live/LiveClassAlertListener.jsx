@@ -73,11 +73,23 @@ export default function LiveClassAlertListener({ isSuppressed = false, onJoinSes
       });
     };
 
+    const handleSessionEnded = (data) => {
+      setAlertData((prev) => {
+        if (!prev) return null;
+        if (!data?.sessionId || String(prev.sessionId) === String(data.sessionId)) {
+          return null;
+        }
+        return prev;
+      });
+    };
+
     socket.on('live:session-started', handleSessionStarted);
+    socket.on('live:session-ended', handleSessionEnded);
     socket.on('notification:new', handleNotificationNew);
 
     return () => {
       socket.off('live:session-started', handleSessionStarted);
+      socket.off('live:session-ended', handleSessionEnded);
       socket.off('notification:new', handleNotificationNew);
     };
   }, [isSuppressed]);

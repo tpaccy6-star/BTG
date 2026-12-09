@@ -1,10 +1,14 @@
 import express from 'express';
-import { Notification } from '../models.js';
+import { Notification, LiveSession } from '../models.js';
 import { authenticateToken } from '../middleware/auth.js';
 
 const router = express.Router();
 
-// 1. Get user notifications (auto-seeds personalized notifications if empty)
+// Tracks users who already received initial welcome notices or dismissed notifications
+// so polling doesn't resurrect welcome items after the user clears their inbox.
+const seededOrClearedUsers = new Set();
+
+// 1. Get user notifications (auto-seeds personalized notifications once if brand new)
 router.get('/', authenticateToken, async (req, res) => {
   try {
     let notifications = await Notification.findAll({
@@ -12,7 +16,10 @@ router.get('/', authenticateToken, async (req, res) => {
       order: [['createdAt', 'DESC']]
     });
 
-    if (notifications.length === 0) {
+    const skipSeed = req.query.seed === '0' || seededOrClearedUsers.has(req.user.id);
+
+    if (notifications.length === 0 && !skipSeed) {
+      seededOrClearedUsers.add(req.user.id);
       const initialItems = [
         {
           userId: req.user.id,
@@ -26,6 +33,7 @@ router.get('/', authenticateToken, async (req, res) => {
           title: 'Account Security Notice',
           message: 'If you are using the initial temporary password (password123), please change it in My Profile.',
           type: 'system',
+          link: '#/profile',
           isRead: false
         }
       ];
@@ -36,14 +44,16 @@ router.get('/', authenticateToken, async (req, res) => {
           title: 'Mentorship Workspace Ready',
           message: 'You can now coordinate with your assigned scholars and staff via Messages.',
           type: 'message',
+          link: '#/chat',
           isRead: false
         });
       } else if (req.user.role === 'teacher') {
         initialItems.unshift({
           userId: req.user.id,
-          title: 'Curriculum & Cohort Desk',
-          message: 'Your cohort assignments and lesson plans are live in the Global Hub.',
+          title: 'Teacher Global Hub Ready',
+          message: 'Your cohort assignments, mentorship sessions, and partner school reports are live in the Global Hub.',
           type: 'announcement',
+          link: '#/dashboard',
           isRead: false
         });
       }
@@ -53,6 +63,8 @@ router.get('/', authenticateToken, async (req, res) => {
         where: { userId: req.user.id },
         order: [['createdAt', 'DESC']]
       });
+    } else if (notifications.length > 0) {
+      seededOrClearedUsers.add(req.user.id);
     }
 
     if (req.user.role !== 'admin') {
@@ -64,7 +76,44 @@ router.get('/', authenticateToken, async (req, res) => {
       );
     }
 
-    res.json(notifications);
+    // Enrich live_session notifications with real-time LiveSession status (LIVE / UPCOMING / ENDED)
+    const liveSessionIdPattern = /#\/live\/([^/?#]+)/i;
+    const sessionIds = new Set();
+    const serialized = notifications.map((n) => (typeof n.toJSON === 'function' ? n.toJSON() : { ...n }));
+
+    serialized.forEach((n) => {
+      const match = String(n.link || '').match(liveSessionIdPattern);
+      if (match?.[1]) {
+        sessionIds.add(match[1]);
+      }
+    });
+
+    if (sessionIds.size > 0) {
+      const liveRows = await LiveSession.findAll({
+        where: { id: Array.from(sessionIds) },
+        attributes: ['id', 'status', 'scheduledAt', 'startedAt', 'endedAt']
+      });
+      const liveMap = new Map(liveRows.map((row) => [String(row.id), row]));
+
+      serialized.forEach((n) => {
+        const match = String(n.link || '').match(liveSessionIdPattern);
+        if (!match?.[1]) return;
+        const sid = match[1];
+        const live = liveMap.get(sid);
+        n.liveSessionId = sid;
+        if (live) {
+          n.liveSessionStatus = live.status; // 'LIVE' | 'UPCOMING' | 'ENDED'
+          n.liveScheduledAt = live.scheduledAt || null;
+          n.liveStartedAt = live.startedAt || null;
+          n.liveEndedAt = live.endedAt || null;
+        } else {
+          // Session no longer exists -> treat as ended so it never shows as live
+          n.liveSessionStatus = 'ENDED';
+        }
+      });
+    }
+
+    res.json(serialized);
   } catch (err) {
     console.error('Failed to load notifications:', err);
     res.status(500).json({ error: 'Failed to load notifications.' });
@@ -97,9 +146,39 @@ router.put('/:id/read', authenticateToken, async (req, res) => {
   }
 });
 
+// 3b. Mark single notification as unread
+router.put('/:id/unread', authenticateToken, async (req, res) => {
+  try {
+    const notification = await Notification.findOne({
+      where: { id: req.params.id, userId: req.user.id }
+    });
+    if (!notification) return res.status(404).json({ error: 'Notification not found.' });
+
+    notification.isRead = false;
+    await notification.save();
+    res.json({ success: true, notification });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to mark notification as unread.' });
+  }
+});
+
+// 4a. Clear all read notifications
+router.delete('/clear-read', authenticateToken, async (req, res) => {
+  try {
+    seededOrClearedUsers.add(req.user.id);
+    const deletedCount = await Notification.destroy({
+      where: { userId: req.user.id, isRead: true }
+    });
+    res.json({ success: true, deletedCount, message: 'Read notifications cleared.' });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to clear read notifications.' });
+  }
+});
+
 // 4. Delete/Dismiss single notification
 router.delete('/:id', authenticateToken, async (req, res) => {
   try {
+    seededOrClearedUsers.add(req.user.id);
     const notification = await Notification.findOne({
       where: { id: req.params.id, userId: req.user.id }
     });

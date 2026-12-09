@@ -14,7 +14,7 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 import sequelize from './database.js';
-import {
+import models, {
   User,
   Lesson,
   Submission,
@@ -26,6 +26,11 @@ import {
   ProgramAcademicResult,
   MentorshipSession
 } from './models.js';
+import {
+  attachCacheSocketIO,
+  dbCacheMiddleware,
+  registerModelCacheHooks
+} from './services/dbCache.js';
 import seedDatabase from './seed.js';
 import { seedAcademicTemplatesAndSample } from './utils/academicSeed.js';
 import { startMentorshipReminderScheduler } from './utils/mentorshipMailer.js';
@@ -112,7 +117,12 @@ io.use(async (socket, next) => {
   }
 });
 
+// Real-time DB cache: register automatic Sequelize invalidation hooks & bind Socket.IO
+registerModelCacheHooks(models);
+attachCacheSocketIO(io);
+
 // --- REST API Endpoints ---
+app.use('/api', dbCacheMiddleware);
 app.use('/api/auth', authRoutes);
 
 app.use('/api/lessons', lessonRoutes);

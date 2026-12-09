@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Users,
   MessageCircle,
@@ -16,6 +16,7 @@ import {
   RefreshCw
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useRealtimeRefresh } from '../hooks/useRealtimeRefresh';
 
 function getInitials(scholar) {
   if (scholar?.initials) return scholar.initials;
@@ -60,8 +61,8 @@ export default function ScholarsView({ currentUser, setCurrentView }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const fetchRoster = async () => {
-    setLoading(true);
+  const fetchRoster = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     setError('');
     try {
       const token = localStorage.getItem('token');
@@ -75,15 +76,17 @@ export default function ScholarsView({ currentUser, setCurrentView }) {
       setRoster(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error(err);
-      setError(err.message || 'Unable to load scholars.');
+      if (!silent) setError(err.message || 'Unable to load scholars.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchRoster();
-  }, []);
+  }, [fetchRoster]);
+
+  useRealtimeRefresh(['roster', 'users', 'submissions'], () => fetchRoster({ silent: true }));
 
   const filteredRoster = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
