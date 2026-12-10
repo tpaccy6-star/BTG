@@ -5,6 +5,7 @@ import {
   Eye, EyeOff, Sun, Moon
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { safeReadJson, toFriendlyErrorMessage } from '../utils/friendlyError';
 
 export default function LoginPage({ onLoginSuccess, isDarkMode = false, setIsDarkMode }) {
   const [email, setEmail] = useState('');
@@ -26,10 +27,45 @@ export default function LoginPage({ onLoginSuccess, isDarkMode = false, setIsDar
   const [forgotConfirmPass, setForgotConfirmPass] = useState('');
   const [showForgotNewPass, setShowForgotNewPass] = useState(false);
 
+  const performLogin = async (loginEmail, loginPassword) => {
+    const attempt = async () => {
+      const response = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: loginEmail, password: loginPassword })
+      });
+      return safeReadJson(response);
+    };
+
+    let result = await attempt();
+    // If the backend is momentarily restarting, retry once automatically before showing a friendly message
+    if (!result.ok && (result.status === 502 || result.status === 503 || result.status === 504)) {
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      result = await attempt();
+    }
+
+    if (!result.ok || !result.data?.token) {
+      if (result.status === 401) {
+        throw new Error('Incorrect email or password. Please check your details and try again.');
+      }
+      if (result.status === 502 || result.status === 503 || result.status === 504) {
+        throw new Error('We cannot reach the server right now. Please wait a moment and try signing in again.');
+      }
+      throw new Error(
+        toFriendlyErrorMessage(
+          result.data?.error || result.data?.message,
+          'We could not sign you in right now. Please try again in a moment.'
+        )
+      );
+    }
+
+    return result.data;
+  };
+
   const handleSubmit = async (e) => {
     e?.preventDefault();
     if (!email || !password) {
-      setError('Please enter both email and password.');
+      setError('Please enter both your email and password.');
       return;
     }
 
@@ -37,23 +73,15 @@ export default function LoginPage({ onLoginSuccess, isDarkMode = false, setIsDar
     setError('');
 
     try {
-      const response = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ email, password })
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || 'Login failed');
-      }
-
+      const data = await performLogin(email, password);
       onLoginSuccess(data);
     } catch (err) {
-      setError(err.message || 'An error occurred during authentication.');
+      setError(
+        toFriendlyErrorMessage(
+          err,
+          'We could not sign you in right now. Please check your connection and try again.'
+        )
+      );
     } finally {
       setIsLoading(false);
     }
@@ -63,25 +91,19 @@ export default function LoginPage({ onLoginSuccess, isDarkMode = false, setIsDar
     setEmail(presetEmail);
     setPassword('password123');
     setError('');
-    
+
     // Auto submit to make login experience seamless
     setIsLoading(true);
     try {
-      const response = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ email: presetEmail, password: 'password123' })
-      });
-
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || 'Login failed');
-      }
+      const data = await performLogin(presetEmail, 'password123');
       onLoginSuccess(data);
     } catch (err) {
-      setError(err.message || 'An error occurred during authentication.');
+      setError(
+        toFriendlyErrorMessage(
+          err,
+          'We could not sign you in right now. Please check your connection and try again.'
+        )
+      );
     } finally {
       setIsLoading(false);
     }

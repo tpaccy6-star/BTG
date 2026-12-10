@@ -1,4 +1,5 @@
 import { getSocketClient } from './socketClient';
+import { friendlyStatusMessage, isTechnicalErrorMessage } from './friendlyError';
 
 const CLIENT_TTL_MS = 45_000;
 const MAX_CLIENT_ENTRIES = 200;
@@ -215,9 +216,83 @@ function getHeaderValue(headers, name) {
   return '';
 }
 
+function makeFriendlyErrorResponse(status = 503, message) {
+  const safeStatus = Number.isInteger(status) && status >= 400 && status <= 599 ? status : 503;
+  return new Response(
+    JSON.stringify({ error: message || friendlyStatusMessage(safeStatus) }),
+    {
+      status: safeStatus,
+      headers: { 'Content-Type': 'application/json; charset=utf-8' }
+    }
+  );
+}
+
+async function normalizeApiResponse(response) {
+  if (!response) {
+    return makeFriendlyErrorResponse(503);
+  }
+  if (response.status === 204) {
+    return response;
+  }
+
+  const contentType = (response.headers.get('content-type') || '').toLowerCase();
+
+  // Leave successful non-JSON responses (PDFs, images, downloads, streams) untouched
+  if (response.ok && !contentType.includes('application/json')) {
+    return response;
+  }
+
+  // For error responses (or JSON responses), ensure callers calling .json() never crash on empty/HTML bodies
+  if (!response.ok) {
+    let rawText = '';
+    try {
+      rawText = await response.clone().text();
+    } catch {
+      return makeFriendlyErrorResponse(response.status);
+    }
+
+    if (!rawText || !rawText.trim()) {
+      return makeFriendlyErrorResponse(response.status);
+    }
+
+    try {
+      const parsed = JSON.parse(rawText);
+      if (parsed && typeof parsed === 'object') {
+        const errMsg = parsed.error || parsed.detail || parsed.message;
+        if (errMsg && isTechnicalErrorMessage(errMsg)) {
+          return makeFriendlyErrorResponse(response.status);
+        }
+        return response;
+      }
+      return makeFriendlyErrorResponse(response.status);
+    } catch {
+      // Non-JSON error body (e.g., HTML 502/503/504 page or proxy error text)
+      return makeFriendlyErrorResponse(response.status);
+    }
+  }
+
+  return response;
+}
+
+async function safeOriginalFetch(input, init) {
+  try {
+    const res = await originalFetch(input, init);
+    return await normalizeApiResponse(res);
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      throw err;
+    }
+    return makeFriendlyErrorResponse(
+      503,
+      'Unable to connect to the server right now. Please wait a moment and try again.'
+    );
+  }
+}
+
 /**
  * Installs a transparent, user-scoped instant cache over `window.fetch` for GET `/api/*`
  * JSON endpoints, with automatic invalidation on local mutations and real-time Socket.IO events.
+ * Also guarantees all `/api/*` failures return clean, user-friendly JSON instead of empty/HTML proxy errors.
  */
 export function installRealtimeCacheFetch() {
   if (fetchInstalled || typeof window === 'undefined' || typeof window.fetch !== 'function') {
@@ -236,7 +311,7 @@ export function installRealtimeCacheFetch() {
 
     // Mutating API calls: perform network call and immediately invalidate affected client tags
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
-      const response = await originalFetch(input, init);
+      const response = await safeOriginalFetch(input, init);
       if (response.ok) {
         const tags = resolveTagsForUrl(apiUrl);
         if (tags.length > 0 && !/^\/api\/program\/ai\//i.test(apiUrl)) {
@@ -248,7 +323,7 @@ export function installRealtimeCacheFetch() {
 
     // Only cache eligible authenticated GET endpoints
     if (method !== 'GET' || !isCacheableUrl(apiUrl)) {
-      return originalFetch(input, init);
+      return safeOriginalFetch(input, init);
     }
 
     const bypass =
@@ -257,7 +332,7 @@ export function installRealtimeCacheFetch() {
 
     const fp = tokenFingerprint();
     if (!fp) {
-      return originalFetch(input, init);
+      return safeOriginalFetch(input, init);
     }
 
     const cacheKey = `${fp}:${apiUrl}`;
@@ -289,25 +364,27 @@ export function installRealtimeCacheFetch() {
     }
 
     const networkPromise = (async () => {
-      const response = await originalFetch(input, init);
+      const response = await safeOriginalFetch(input, init);
       const contentType = response.headers.get('content-type') || '';
       if (response.ok && contentType.includes('application/json')) {
         const text = await response.text();
-        const tags = resolveTagsForUrl(apiUrl);
-        const timestamp = Date.now();
-        setClientEntry(cacheKey, {
-          body: text,
-          status: response.status,
-          tags,
-          createdAt: timestamp,
-          expiresAt: timestamp + CLIENT_TTL_MS
-        });
-        return {
-          body: text,
-          status: response.status,
-          contentType,
-          headers: response.headers
-        };
+        if (text && text.trim()) {
+          const tags = resolveTagsForUrl(apiUrl);
+          const timestamp = Date.now();
+          setClientEntry(cacheKey, {
+            body: text,
+            status: response.status,
+            tags,
+            createdAt: timestamp,
+            expiresAt: timestamp + CLIENT_TTL_MS
+          });
+          return {
+            body: text,
+            status: response.status,
+            contentType,
+            headers: response.headers
+          };
+        }
       }
       return { rawResponse: response };
     })();

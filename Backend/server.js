@@ -11,7 +11,9 @@ import bcrypt from 'bcryptjs';
 import { Op } from 'sequelize';
 import dotenv from 'dotenv';
 
-dotenv.config();
+const __serverFilename = fileURLToPath(import.meta.url);
+const __serverDirname = path.dirname(__serverFilename);
+dotenv.config({ path: path.resolve(__serverDirname, '.env') });
 
 import sequelize from './database.js';
 import models, {
@@ -544,6 +546,29 @@ app.get('*', (req, res, next) => {
   const indexPath = path.join(frontendDistDir, 'index.html');
   setStaticCacheHeaders(res, indexPath);
   return res.sendFile(indexPath);
+});
+
+// Ensure unknown /api/* routes always return clean JSON instead of HTML
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: 'The requested service could not be found.' });
+});
+
+// Global Express JSON error handler so API requests never return raw HTML or empty error bodies
+app.use((err, req, res, _next) => {
+  console.error(`[API Error] ${req.method} ${req.originalUrl}:`, err?.message || err);
+  if (res.headersSent) return;
+  if (err?.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'Invalid request data. Please check your input and try again.' });
+  }
+  if (err?.code === 'LIMIT_FILE_SIZE') {
+    return res.status(413).json({ error: 'The uploaded file is too large. Please choose a smaller file.' });
+  }
+  const status = Number.isInteger(err?.status) && err.status >= 400 && err.status < 600 ? err.status : 500;
+  return res.status(status).json({
+    error: status >= 500
+      ? 'Something went wrong on our end. Please try again in a moment.'
+      : (err?.message || 'Unable to complete your request. Please try again.')
+  });
 });
 
 // --- Server Initialization ---

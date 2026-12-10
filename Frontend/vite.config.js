@@ -48,7 +48,19 @@ export default defineConfig({
     proxy: {
       '/api': {
         target: 'http://localhost:5000',
-        changeOrigin: true
+        changeOrigin: true,
+        configure: (proxy) => {
+          proxy.on('error', (_err, _req, res) => {
+            if (res && !res.headersSent) {
+              res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
+              res.end(
+                JSON.stringify({
+                  error: 'We cannot reach the server right now. Please wait a moment and try again.'
+                })
+              );
+            }
+          });
+        }
       },
       '/uploads': {
         target: 'http://localhost:5000',

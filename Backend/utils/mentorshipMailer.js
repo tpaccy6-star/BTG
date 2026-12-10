@@ -1,24 +1,77 @@
+import path from 'path';
+import { fileURLToPath } from 'url';
+import dotenv from 'dotenv';
 import { Op } from 'sequelize';
 import { MentorshipSession, Notification, User } from '../models.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+dotenv.config({ path: path.resolve(__dirname, '../.env') });
 
 let transporterPromise = null;
 let cachedTransportKey = '';
 
-function resolveSmtpConfig() {
-  const gmailUser = (process.env.GMAIL_USER || '').trim();
-  const gmailPass = (process.env.GMAIL_APP_PASSWORD || '').trim();
+function cleanEnvValue(value) {
+  return String(value || '')
+    .trim()
+    .replace(/^['"]|['"]$/g, '')
+    .trim();
+}
 
-  const host = (process.env.SMTP_HOST || (gmailUser && gmailPass ? 'smtp.gmail.com' : '')).trim();
-  const user = (process.env.SMTP_USER || gmailUser).trim();
-  const pass = (process.env.SMTP_PASS || gmailPass).trim();
-  const port = Number(process.env.SMTP_PORT || (host === 'smtp.gmail.com' ? 465 : 587));
+function parseServerUrl(rawServer) {
+  const cleaned = cleanEnvValue(rawServer);
+  if (!cleaned) return { host: '', port: null, secure: null };
+
+  try {
+    const withScheme = /^smtps?:\/\//i.test(cleaned) ? cleaned : `smtp://${cleaned}`;
+    const parsed = new URL(withScheme);
+    const isSmtps = parsed.protocol.toLowerCase() === 'smtps:';
+    const port = parsed.port ? Number(parsed.port) : isSmtps ? 465 : 587;
+    return {
+      host: parsed.hostname || '',
+      port: Number.isFinite(port) && port > 0 ? port : isSmtps ? 465 : 587,
+      secure: isSmtps || port === 465
+    };
+  } catch {
+    return { host: cleaned, port: null, secure: null };
+  }
+}
+
+function resolveSmtpConfig() {
+  const gmailUser = cleanEnvValue(process.env.GMAIL_USER);
+  const gmailPass = cleanEnvValue(process.env.GMAIL_APP_PASSWORD);
+  const envEmail = cleanEnvValue(process.env.Email || process.env.EMAIL || process.env.MAIL_USER);
+  const envPwd = cleanEnvValue(
+    process.env.email_pwd || process.env.EMAIL_PWD || process.env.EMAIL_PASSWORD || process.env.MAIL_PASS
+  );
+  const parsedServer = parseServerUrl(
+    process.env.SMTP_URL || process.env.server || process.env.SERVER || process.env.MAIL_SERVER || process.env.SMTP_SERVER
+  );
+
+  const user = cleanEnvValue(process.env.SMTP_USER) || gmailUser || envEmail;
+  const rawPass = cleanEnvValue(process.env.SMTP_PASS) || gmailPass || envPwd;
+  const isGmailAddress = /@gmail\.com$/i.test(user);
+  const host =
+    cleanEnvValue(process.env.SMTP_HOST) ||
+    parsedServer.host ||
+    ((gmailUser && gmailPass) || (isGmailAddress && rawPass) ? 'smtp.gmail.com' : '');
+
+  // Strip spaces from Gmail App Passwords (e.g. "abcd efgh ijkl mnop")
+  const pass = host === 'smtp.gmail.com' ? rawPass.replace(/\s+/g, '') : rawPass;
+
+  const port = Number(
+    cleanEnvValue(process.env.SMTP_PORT) ||
+    parsedServer.port ||
+    (host === 'smtp.gmail.com' ? 465 : 587)
+  );
   const secure = process.env.SMTP_SECURE !== undefined
-    ? process.env.SMTP_SECURE === 'true'
-    : port === 465;
-  const from = (
-    process.env.SMTP_FROM ||
-    (user ? `Rise Her Portal <${user}>` : 'Rise Her Portal <no-reply@generationrise.org>')
-  ).trim();
+    ? cleanEnvValue(process.env.SMTP_SECURE) === 'true'
+    : parsedServer.secure !== null
+      ? parsedServer.secure
+      : port === 465;
+  const from =
+    cleanEnvValue(process.env.SMTP_FROM) ||
+    (user ? `Rise Her Portal <${user}>` : 'Rise Her Portal <no-reply@generationrise.org>');
   const frontendUrl = (process.env.FRONTEND_URL || process.env.RENDER_EXTERNAL_URL || 'http://localhost:5173')
     .trim()
     .replace(/\/$/, '');
@@ -210,7 +263,7 @@ export async function sendTestEmail(toEmail) {
     return {
       ok: false,
       mode: 'not_configured',
-      error: 'SMTP is not configured yet. Add SMTP_HOST, SMTP_USER, and SMTP_PASS (or GMAIL_USER and GMAIL_APP_PASSWORD) to Backend/.env and restart the server.'
+      error: 'SMTP is not configured yet. Add Email, email_pwd, and server (or SMTP_HOST, SMTP_USER, and SMTP_PASS) to Backend/.env and restart the server.'
     };
   }
 

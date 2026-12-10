@@ -9,7 +9,7 @@ const JWT_SECRET = process.env.JWT_SECRET || 'generation_rise_super_secret_key_2
 
 // 1. Auth Login Route
 router.post('/login', async (req, res) => {
-  const { email, password } = req.body;
+  const { email, password } = req.body || {};
 
   if (!email || !password) {
     return res.status(400).json({ error: 'Please provide both email and password.' });
@@ -71,7 +71,7 @@ router.post('/login', async (req, res) => {
     });
   } catch (err) {
     console.error('Login error:', err);
-    res.status(500).json({ error: 'Internal server error.' });
+    res.status(500).json({ error: 'We could not sign you in right now. Please try again in a moment.' });
   }
 });
 
@@ -111,7 +111,7 @@ router.get('/me', authenticateToken, async (req, res) => {
     });
   } catch (err) {
     console.error('Session check error:', err);
-    res.status(500).json({ error: 'Internal server error.' });
+    res.status(500).json({ error: 'We could not verify your session right now. Please refresh and try again.' });
   }
 });
 
